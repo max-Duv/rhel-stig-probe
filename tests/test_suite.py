@@ -18,7 +18,9 @@ from rhel_stig_probe.reporters.html_report import write_html_report
 from rhel_stig_probe.reporters.json_csv import write_csv_report, write_json_report
 from rhel_stig_probe.reporters.ohdf import write_ohdf
 from rhel_stig_probe.reporters.oscal import write_oscal_ar
+from rhel_stig_probe.reporters.oscal_poam import write_oscal_poam
 from rhel_stig_probe.reporters.remediate import write_remediation_ansible, write_remediation_sh
+from rhel_stig_probe.reporters.sarif import write_sarif
 from rhel_stig_probe.scap_parser import infer_domain, parse_xccdf_results
 
 REPO = Path(__file__).resolve().parents[1]
@@ -131,6 +133,8 @@ class TestRhelStigProbe(unittest.TestCase):
             write_cklb(hostile, str(p / "r.cklb"))
             write_ohdf(hostile, str(p / "r.ohdf.json"))
             write_oscal_ar(hostile, str(p / "r.oscal.json"))
+            write_oscal_poam(hostile.get("findings", []), hostile, p / "r_poam.oscal.json")
+            write_sarif(hostile.get("findings", []), hostile, p / "r.sarif.json")
             write_html_report(hostile, str(p / "r.html"))
 
             # CSV formula neutralized
@@ -151,6 +155,24 @@ class TestRhelStigProbe(unittest.TestCase):
             # OSCAL 1.1.2 reason enum is valid 'fail'
             oscal = json.loads((p / "r.oscal.json").read_text(encoding="utf-8"))
             self.assertEqual(oscal["assessment-results"]["results"][0]["findings"][0]["target"]["status"]["reason"], "fail")
+            # OSCAL POA&M includes open findings only, has required metadata fields
+            poam = json.loads((p / "r_poam.oscal.json").read_text(encoding="utf-8"))
+            poam_root = poam["plan-of-action-and-milestones"]
+            self.assertIn("published", poam_root["metadata"])
+            self.assertIn("last-modified", poam_root["metadata"])
+            self.assertEqual(poam_root["metadata"]["oscal-version"], "1.1.2")
+            self.assertGreater(len(poam_root["poam-items"]), 0)
+            self.assertEqual(len(poam_root["poam-items"]), len(poam_root["risks"]))
+            self.assertEqual(len(poam_root["poam-items"]), len(poam_root["observations"]))
+            # SARIF 2.1.0 has required structure
+            sarif = json.loads((p / "r.sarif.json").read_text(encoding="utf-8"))
+            self.assertEqual(sarif["version"], "2.1.0")
+            self.assertEqual(len(sarif["runs"]), 1)
+            run = sarif["runs"][0]
+            self.assertEqual(run["tool"]["driver"]["name"], "rhel-stig-probe")
+            self.assertGreater(len(run["tool"]["driver"]["rules"]), 0)
+            self.assertGreater(len(run["results"]), 0)
+            self.assertEqual(run["results"][0]["level"], "error")  # CAT I -> error
             # HTML has no raw </script> breakout and no https:// CDN refs
             html_txt = (p / "r.html").read_text(encoding="utf-8")
             self.assertNotIn("</script><script>alert(1)", html_txt)

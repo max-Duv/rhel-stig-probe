@@ -34,23 +34,33 @@ def _classify_states(cfg: str, rt: str) -> str:
 
 def _apply_waiver(finding: Finding, exceptions: Dict[str, ExceptionEntry]) -> Finding:
     for key in (finding.id, finding.stig_id, finding.vuln_id):
-        if key and key in exceptions:
-            ex = exceptions[key]
-            finding.waiver = {
-                "rule_id": ex.rule_id,
-                "reason": ex.reason,
-                "approver": ex.approver,
-                "expires": ex.expires,
-                "expired": ex.expired,
-            }
-            if not ex.expired and finding.status in (
-                "CONFIRMED_FAIL",
-                "CONFIG_PASS_RUNTIME_FAIL",
-                "RUNTIME_PASS_CONFIG_FAIL",
-                "MANUAL_REVIEW",
-            ):
-                finding.status = "WAIVED"
-            break
+        if not key or key not in exceptions:
+            continue
+        ex = exceptions[key]
+        # If the waiver was written for a specific RHEL version (rule_id starts
+        # with "RHEL-XX-"), only apply it when the finding's stig_id is for
+        # the same version.  Waivers keyed by V-ID or non-versioned keys apply
+        # unconditionally for backwards compatibility.
+        if ex.rule_id.upper().startswith("RHEL-") and finding.stig_id.upper().startswith("RHEL-"):
+            waiver_ver = ex.rule_id.split("-")[1][:2]
+            finding_ver = finding.stig_id.split("-")[1][:2]
+            if waiver_ver != finding_ver:
+                continue
+        finding.waiver = {
+            "rule_id": ex.rule_id,
+            "reason": ex.reason,
+            "approver": ex.approver,
+            "expires": ex.expires,
+            "expired": ex.expired,
+        }
+        if not ex.expired and finding.status in (
+            "CONFIRMED_FAIL",
+            "CONFIG_PASS_RUNTIME_FAIL",
+            "RUNTIME_PASS_CONFIG_FAIL",
+            "MANUAL_REVIEW",
+        ):
+            finding.status = "WAIVED"
+        break
     return finding
 
 
@@ -164,7 +174,7 @@ def summarize_findings(findings: List[Finding]) -> Dict[str, object]:
         "CAT III": {"total": 0, "open": 0, "pass": 0, "drift": 0},
     }
     by_domain: Dict[str, Dict[str, int]] = {}
-    open_states = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"}
+    open_states = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
     drift_states = {"CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"}
 
     for f in findings:

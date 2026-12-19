@@ -54,6 +54,7 @@ def write_oscal_ar(doc: Dict[str, Any], path: str) -> None:
             "metadata": {
                 "title": f"RHEL STIG Probe Assessment Results — {host.get('hostname', 'host')}",
                 "last-modified": ts,
+                "published": ts,
                 "version": str(doc.get("version", "0.1.0")),
                 "oscal-version": "1.1.2",
             },

@@ -4,6 +4,22 @@ import re
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
+
+_MAX_XML_SIZE = 256 * 1024 * 1024  # 256 MiB
+
+
+def _safe_parse_bytes(raw: bytes) -> ET.Element:
+    if len(raw) > _MAX_XML_SIZE:
+        raise ValueError(f"XML input exceeds {_MAX_XML_SIZE} bytes — refusing to parse")
+    text = raw if isinstance(raw, str) else raw.decode("utf-8", errors="replace")
+    if "<!ENTITY" in text or "<!DOCTYPE" in text and "ENTITY" in text:
+        raise ValueError("XML contains entity declarations — rejecting to prevent entity expansion attacks")
+    return ET.fromstring(raw)
+
+
+def _safe_parse_file(path: str) -> ET.Element:
+    data = Path(path).read_bytes()
+    return _safe_parse_bytes(data)
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -156,16 +172,16 @@ def parse_xccdf_results(path: str) -> List[ScapRuleResult]:
                 if not preferred:
                     raise ValueError(f"No XCCDF/XML files found inside archive: {path}")
                 raw = zf.read(preferred[0])
-                root = ET.fromstring(raw)
+                root = _safe_parse_bytes(raw)
         except (zipfile.BadZipFile, ET.ParseError) as ex:
             raise ValueError(f"Failed to parse XCCDF ZIP '{path}': {ex}") from ex
         return _parse_xml_root(root)
 
     try:
-        tree = ET.parse(str(p))
+        root = _safe_parse_file(str(p))
     except ET.ParseError as ex:
         raise ValueError(f"Malformed XCCDF XML '{path}': {ex}") from ex
-    return _parse_xml_root(tree.getroot())
+    return _parse_xml_root(root)
 
 
 def default_ssg_datastream(major_version: Optional[int]) -> Optional[str]:

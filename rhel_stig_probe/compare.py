@@ -8,6 +8,12 @@ OPEN_STATES = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFI
 DRIFT_STATES = {"CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"}
 
 
+def _finding_key(item: Dict[str, Any]) -> str:
+    """Key by stig_id for stable cross-version comparison, falling back to raw id."""
+    stig_id = str(item.get("stig_id") or "").strip()
+    return stig_id if stig_id else str(item["id"])
+
+
 def compare_scans(current_findings: List[Dict[str, Any]], prior_json_path: str) -> Dict[str, Any]:
     prior_doc = json.loads(Path(prior_json_path).read_text(encoding="utf-8"))
     if not isinstance(prior_doc, dict):
@@ -20,13 +26,13 @@ def compare_scans(current_findings: List[Dict[str, Any]], prior_json_path: str) 
     for item in prior_list:
         if not isinstance(item, dict) or "id" not in item or "status" not in item:
             raise ValueError(f"Prior finding entry missing required 'id'/'status' keys: {prior_json_path}")
-        prior_map[str(item["id"])] = item
+        prior_map[_finding_key(item)] = item
 
     curr_map: Dict[str, Dict[str, Any]] = {}
     for item in current_findings:
         if not isinstance(item, dict) or "id" not in item or "status" not in item:
             raise ValueError("Current finding entry missing required 'id'/'status' keys")
-        curr_map[str(item["id"])] = item
+        curr_map[_finding_key(item)] = item
 
     regressions: List[Dict[str, Any]] = []
     remediated: List[Dict[str, Any]] = []
