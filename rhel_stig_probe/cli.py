@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -23,9 +24,92 @@ from .reporters.oscal import write_oscal_ar
 from .reporters.remediate import write_remediation_ansible, write_remediation_sh
 from .scap_parser import default_ssg_datastream, parse_xccdf_results, run_oscap_scan
 
+OPEN_STATES = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
 
-def _write_all_outputs(doc: Dict[str, Any], out_dir: Path, stem: str = "stig_report") -> Dict[str, str]:
+
+def _vlog(msg: str, verbose: bool) -> None:
+    if verbose:
+        print(msg, file=sys.stderr, flush=True)
+
+
+def _check_outdir_writable(out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
+    test_file = out_dir / ".stig_probe_write_test"
+    try:
+        test_file.write_text("test", encoding="utf-8")
+        test_file.unlink()
+    except OSError as e:
+        sys.exit(f"ERROR: --out-dir '{out_dir}' is not writable: {e}")
+
+
+def _determine_exit_code(findings: list, summary: Dict[str, Any], strict: bool) -> int:
+    cat_i_open = summary.get("by_cat", {}).get("CAT I", {}).get("open", 0)
+    cat_ii_open = summary.get("by_cat", {}).get("CAT II", {}).get("open", 0)
+    cat_iii_open = summary.get("by_cat", {}).get("CAT III", {}).get("open", 0)
+    total_open = cat_i_open + cat_ii_open + cat_iii_open
+
+    if strict and total_open > 0:
+        parts = []
+        if cat_i_open:
+            parts.append(f"{cat_i_open} CAT I")
+        if cat_ii_open:
+            parts.append(f"{cat_ii_open} CAT II")
+        if cat_iii_open:
+            parts.append(f"{cat_iii_open} CAT III")
+        print(f"EXIT 1: {total_open} open findings ({', '.join(parts)}) [--strict]", file=sys.stderr)
+        return 1
+
+    if cat_i_open > 0:
+        print(f"EXIT 1: {cat_i_open} CAT I open findings", file=sys.stderr)
+        return 1
+
+    if cat_ii_open > 0 or cat_iii_open > 0:
+        parts = []
+        if cat_ii_open:
+            parts.append(f"{cat_ii_open} CAT II")
+        if cat_iii_open:
+            parts.append(f"{cat_iii_open} CAT III")
+        print(f"EXIT 3: {cat_ii_open + cat_iii_open} open findings ({', '.join(parts)}), no CAT I", file=sys.stderr)
+        return 3
+
+    return 0
+
+
+def _print_summary(summary: Dict[str, Any], paths: Dict[str, str], out_dir: Path) -> None:
+    by_status = summary.get("by_status", {})
+    by_cat = summary.get("by_cat", {})
+    total = summary["total"]
+    pass_count = by_status.get("VERIFIED_PASS", 0)
+    fail_count = sum(by_status.get(s, 0) for s in ("CONFIRMED_FAIL",))
+    drift_count = sum(by_status.get(s, 0) for s in ("CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"))
+    waived_count = by_status.get("WAIVED", 0)
+    na_count = by_status.get("NOT_APPLICABLE", 0)
+
+    cat_i = by_cat.get("CAT I", {}).get("open", 0)
+    cat_ii = by_cat.get("CAT II", {}).get("open", 0)
+    cat_iii = by_cat.get("CAT III", {}).get("open", 0)
+
+    exts = sorted(paths.keys())
+    ext_str = ", ".join(f".{e}" for e in exts[:5])
+    if len(exts) > 5:
+        ext_str += f" +{len(exts) - 5} more"
+
+    bar = "─" * 48
+    print(f"\n─── STIG Probe Summary {bar}", file=sys.stderr)
+    print(f"  Total: {total} │ Pass: {pass_count} │ Fail: {fail_count} │ Drift: {drift_count} │ Waived: {waived_count} │ N/A: {na_count}", file=sys.stderr)
+    print(f"  CAT I: {cat_i} open │ CAT II: {cat_ii} open │ CAT III: {cat_iii} open", file=sys.stderr)
+    print(f"  Outputs: {out_dir}/ ({ext_str})", file=sys.stderr)
+    print(f"─" * 68, file=sys.stderr)
+
+
+def _write_all_outputs(
+    doc: Dict[str, Any],
+    out_dir: Path,
+    stem: str = "stig_report",
+    verbose: bool = False,
+) -> Dict[str, str]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    n = len(doc.get("findings", []))
     paths = {
         "json": str(out_dir / f"{stem}.json"),
         "csv": str(out_dir / f"{stem}.csv"),
@@ -37,30 +121,46 @@ def _write_all_outputs(doc: Dict[str, Any], out_dir: Path, stem: str = "stig_rep
         "yml": str(out_dir / f"remediate_{stem}.yml"),
         "html": str(out_dir / f"{stem}.html"),
     }
-    write_json_report(doc, paths["json"])
-    write_csv_report(doc, paths["csv"])
-    write_ckl(doc, paths["ckl"])
-    write_cklb(doc, paths["cklb"])
-    write_ohdf(doc, paths["ohdf"])
-    write_oscal_ar(doc, paths["oscal"])
-    write_remediation_sh(doc, paths["sh"])
-    write_remediation_ansible(doc, paths["yml"])
-    write_html_report(doc, paths["html"])
+    writers = [
+        ("json", write_json_report),
+        ("csv", write_csv_report),
+        ("ckl", write_ckl),
+        ("cklb", write_cklb),
+        ("ohdf", write_ohdf),
+        ("oscal", write_oscal_ar),
+        ("sh", write_remediation_sh),
+        ("yml", write_remediation_ansible),
+        ("html", write_html_report),
+    ]
+    for key, fn in writers:
+        t0 = time.monotonic()
+        fn(doc, paths[key])
+        elapsed = time.monotonic() - t0
+        _vlog(f"[OUTPUT] {Path(paths[key]).name} ({n} findings) [{elapsed:.2f}s]", verbose)
     return paths
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
+    verbose = getattr(args, "verbose", False)
+
     if not args.stem or Path(args.stem).name != args.stem or args.stem in (".", ".."):
         print(f"ERROR: Invalid --stem '{args.stem}' (must be a plain filename without path separators).", file=sys.stderr)
         return 2
 
+    if args.xccdf_results and args.run_oscap:
+        print("WARNING: Both --xccdf-results and --run-oscap specified; using --xccdf-results, ignoring --run-oscap.", file=sys.stderr)
+
     host = detect_host()
     out_dir = Path(args.out_dir)
+
+    _check_outdir_writable(out_dir)
 
     scap_results = []
     try:
         if args.xccdf_results:
+            t0 = time.monotonic()
             scap_results = parse_xccdf_results(args.xccdf_results)
+            _vlog(f"[SCAP] Parsed {len(scap_results)} rules from {Path(args.xccdf_results).name} [{time.monotonic() - t0:.2f}s]", verbose)
         elif args.run_oscap:
             bench = args.benchmark or default_ssg_datastream(host.major_version)
             if not bench:
@@ -69,12 +169,15 @@ def cmd_scan(args: argparse.Namespace) -> int:
             out_dir.mkdir(parents=True, exist_ok=True)
             res_xml = str(out_dir / "oscap_results.xml")
             arf_xml = str(out_dir / "oscap_arf.xml")
+            _vlog("[SCAP] Running OpenSCAP scan ...", verbose)
             ok, msg = run_oscap_scan(bench, args.profile, res_xml, arf_xml)
             print(msg)
             if not ok:
                 print("ERROR: OpenSCAP execution failed.", file=sys.stderr)
                 return 2
+            t0 = time.monotonic()
             scap_results = parse_xccdf_results(res_xml)
+            _vlog(f"[SCAP] Parsed {len(scap_results)} rules from oscap_results.xml [{time.monotonic() - t0:.2f}s]", verbose)
 
         exceptions = load_exceptions(args.exceptions) if args.exceptions else {}
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
@@ -82,7 +185,16 @@ def cmd_scan(args: argparse.Namespace) -> int:
         return 2
 
     ctx = ProbeContext(host=host, allow_intrusive=args.allow_intrusive)
-    probe_results = [] if args.skip_probes else run_all_probes(ctx)
+    workers = getattr(args, "parallel", 1) or 1
+    if args.skip_probes:
+        probe_results = []
+        _vlog("[PROBE] Skipped (--skip-probes)", verbose)
+    else:
+        _vlog(f"[PROBE] Running {len(ALL_PROBE_MODULES)} probe domains (workers={workers}) ...", verbose)
+        t0 = time.monotonic()
+        probe_results = run_all_probes(ctx, verbose=verbose, workers=workers)
+        _vlog(f"[PROBE] Done: {len(probe_results)} total checks [{time.monotonic() - t0:.2f}s]", verbose)
+
     findings = classify_all(scap_results, probe_results, exceptions)
     summary = summarize_findings(findings)
 
@@ -104,7 +216,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
             print(f"ERROR: {ex}", file=sys.stderr)
             return 2
 
-    paths = _write_all_outputs(doc, out_dir, args.stem)
+    paths = _write_all_outputs(doc, out_dir, args.stem, verbose=verbose)
     print(f"Host: {host.hostname} ({host.pretty_name}) root={host.is_root}")
     print(f"Findings: {summary['total']} total | {summary['compliance_pct']}% compliance | Hardening Index: {summary['hardening_index']}/100 (Risk: {summary['risk_score']})")
     for kind, p in paths.items():
@@ -121,7 +233,11 @@ def cmd_scan(args: argparse.Namespace) -> int:
         print(f"  BNDL : {b_path}")
         if sig:
             print(f"  SIG  : {sig}")
-    return 0
+
+    _print_summary(summary, paths, out_dir)
+
+    strict = getattr(args, "strict", False)
+    return _determine_exit_code(findings, summary, strict)
 
 
 def cmd_verify_bundle(args: argparse.Namespace) -> int:
@@ -147,11 +263,15 @@ def cmd_list_probes(_: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
+    prior = args.prior
+    current = args.current
+    if getattr(args, "swap", False):
+        prior, current = current, prior
     try:
-        curr_doc = json.loads(Path(args.current).read_text(encoding="utf-8"))
+        curr_doc = json.loads(Path(current).read_text(encoding="utf-8"))
         if not isinstance(curr_doc, dict) or not isinstance(curr_doc.get("findings"), list):
-            raise ValueError(f"Current scan JSON missing valid 'findings' list: {args.current}")
-        diff = compare_scans(curr_doc["findings"], args.prior)
+            raise ValueError(f"Current scan JSON missing valid 'findings' list: {current}")
+        diff = compare_scans(curr_doc["findings"], prior)
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
         print(f"ERROR: {ex}", file=sys.stderr)
         return 2
@@ -177,6 +297,11 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--skip-probes", action="store_true", help="Skip live host probes (parse XCCDF only)")
     sc.add_argument("--bundle", action="store_true", help="Package all artifacts into a SHA-256 manifest .tar.gz bundle")
     sc.add_argument("--sign-key", help="Optional GPG key ID to detached-sign the evidence bundle")
+    sc.add_argument("-v", "--verbose", action="store_true", help="Print detailed progress to stderr")
+    sc.add_argument("-j", "--parallel", type=int, default=1, metavar="N",
+                    help="Run N probe domains in parallel (default: 1 = sequential)")
+    sc.add_argument("--strict", action="store_true",
+                    help="Exit 1 on ANY open finding, not just CAT I")
     sc.set_defaults(func=cmd_scan)
 
     vb = sub.add_parser("verify-bundle", help="Verify SHA-256 integrity of a generated evidence bundle")
@@ -187,8 +312,10 @@ def build_parser() -> argparse.ArgumentParser:
     lp.set_defaults(func=cmd_list_probes)
 
     cp = sub.add_parser("compare", help="Diff two scan JSON files for regressions and drift")
-    cp.add_argument("prior", help="Prior scan JSON path")
-    cp.add_argument("current", help="Current scan JSON path")
+    cp.add_argument("prior", help="Path to PRIOR scan JSON (the baseline)")
+    cp.add_argument("current", help="Path to CURRENT scan JSON (the new scan)")
+    cp.add_argument("--swap", action="store_true",
+                    help="Swap prior/current arguments (if you passed them in the wrong order)")
     cp.set_defaults(func=cmd_compare)
     return p
 
