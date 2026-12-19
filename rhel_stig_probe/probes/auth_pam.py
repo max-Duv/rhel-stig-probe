@@ -43,6 +43,12 @@ def run_auth_pam_probes(ctx: ProbeContext) -> List[ProbeResult]:
             ProbeResult("PRB-AUTH-003", "AUTH_PAM", "login.defs PASS_MAX_DAYS <= 60", "medium",
                         ["RHEL-08-020200", "RHEL-09-611135"], "NOT_APPLICABLE", "NOT_APPLICABLE",
                         "Skipped on non-Linux host", "Set PASS_MAX_DAYS 60 in /etc/login.defs", False, ["CCI-000199"]),
+            ProbeResult("PRB-AUTH-004", "AUTH_PAM", "faillock deny <= 3 and unlock_time compliant", "medium",
+                        ["RHEL-09-411075", "RHEL-09-411080"], "NOT_APPLICABLE", "NOT_APPLICABLE",
+                        "Skipped on non-Linux host", "Set deny=3 and unlock_time=0 in /etc/security/faillock.conf", False, ["CCI-000044"]),
+            ProbeResult("PRB-AUTH-005", "AUTH_PAM", "pwquality complexity (dcredit/ucredit/lcredit/ocredit)", "medium",
+                        ["RHEL-09-611070", "RHEL-09-611075"], "NOT_APPLICABLE", "NOT_APPLICABLE",
+                        "Skipped on non-Linux host", "Set dcredit=-1 ucredit=-1 lcredit=-1 ocredit=-1 in /etc/security/pwquality.conf", False, ["CCI-000194"]),
         ]
 
     out: List[ProbeResult] = []
@@ -85,6 +91,59 @@ def run_auth_pam_probes(ctx: ProbeContext) -> List[ProbeResult]:
         ["RHEL-08-020230", "RHEL-09-611085"], "PASS" if pw_ok else "FAIL", "PASS" if pw_ok else "FAIL",
         f"effective minlen={minlen or '<unset>'} (checked pwquality.conf + .d/*.conf, expected >=15)",
         "Set 'minlen = 15' in /etc/security/pwquality.conf.d/99-stig.conf", False, ["CCI-000205"],
+    ))
+
+    # PRB-AUTH-004: faillock deny <= 3, unlock_time
+    fl_texts: List[str] = [read_text("/etc/security/faillock.conf") or ""]
+    fl_deny = _get_kv_last(fl_texts, "deny", "=")
+    fl_unlock = _get_kv_last(fl_texts, "unlock_time", "=")
+    fl_even_root = _get_kv_last(fl_texts, "even_deny_root", "=")
+    try:
+        deny_ok = 0 < int(fl_deny) <= 3
+    except ValueError:
+        deny_ok = False
+    try:
+        unlock_val = int(fl_unlock)
+        unlock_ok = unlock_val == 0 or unlock_val >= 900
+    except ValueError:
+        unlock_ok = False
+    fl_ok = deny_ok and unlock_ok
+    fl_ev = (f"deny={fl_deny or '<unset>'} (expected 1..3) | "
+             f"unlock_time={fl_unlock or '<unset>'} (expected 0 or >=900) | "
+             f"even_deny_root={fl_even_root or '<unset>'}")
+    out.append(ProbeResult(
+        "PRB-AUTH-004", "AUTH_PAM", "faillock deny <= 3 and unlock_time compliant", "medium",
+        ["RHEL-09-411075", "RHEL-09-411080"], "PASS" if fl_ok else "FAIL",
+        "PASS" if fl_ok else "FAIL", fl_ev,
+        "Set 'deny = 3' and 'unlock_time = 0' in /etc/security/faillock.conf",
+        False, ["CCI-000044"],
+    ))
+
+    # PRB-AUTH-005: pwquality complexity (dcredit, ucredit, lcredit, ocredit)
+    complexity_checks = {
+        "dcredit": ("digit credit", "CCI-000194"),
+        "ucredit": ("uppercase credit", "CCI-000192"),
+        "lcredit": ("lowercase credit", "CCI-000193"),
+        "ocredit": ("special char credit", "CCI-001619"),
+    }
+    all_complexity_ok = True
+    complexity_parts = []
+    for key, (desc, _cci) in complexity_checks.items():
+        val = _get_kv_last(pw_texts, key, "=")
+        try:
+            ok = int(val) <= -1
+        except ValueError:
+            ok = False
+        if not ok:
+            all_complexity_ok = False
+        complexity_parts.append(f"{key}={val or '<unset>'}")
+    complexity_ev = " | ".join(complexity_parts) + " (expected each <= -1)"
+    out.append(ProbeResult(
+        "PRB-AUTH-005", "AUTH_PAM", "pwquality complexity (dcredit/ucredit/lcredit/ocredit)", "medium",
+        ["RHEL-09-611070", "RHEL-09-611075"], "PASS" if all_complexity_ok else "FAIL",
+        "PASS" if all_complexity_ok else "FAIL", complexity_ev,
+        "Set dcredit=-1, ucredit=-1, lcredit=-1, ocredit=-1 in /etc/security/pwquality.conf",
+        False, ["CCI-000194"],
     ))
 
     ld_raw = read_text("/etc/login.defs")
