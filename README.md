@@ -16,11 +16,13 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
   - `TIME_SYNC`: `chronyc tracking` / NTS vs. `/etc/chrony.conf`
 - **Waivers / Exceptions (`--exceptions`):** JSON waiver file with approver, reason, and automatic expiration check.
 - **Scan-to-Scan Diffing (`--compare`):** Highlights regressions, remediated controls, and new drift between runs.
-- **Outputs Generated Per Scan (9 artifacts):**
+- **Outputs Generated Per Scan (11 artifacts):**
   - `stig_report.json` & `stig_report.csv`
   - **DISA STIG Viewer `.ckl` (v2 XML)** & **`.cklb` (v3 JSON)**
   - **MITRE SAF / Heimdall `.ohdf.json`** (drop directly into Heimdall Lite/Server)
   - **NIST OSCAL 1.1.2 Assessment Results `.oscal.json`** (for cATO / RMF pipelines)
+  - **NIST OSCAL 1.1.2 POA&M `_poam.oscal.json`** (Plan of Action & Milestones for open findings — feeds directly into cATO / RMF / FedRAMP workflows)
+  - **SARIF 2.1.0 `.sarif.json`** (GitHub Code Scanning / Azure DevOps / VS Code SARIF Viewer integration)
   - **Remediation Artifacts:** `remediate_stig_report.sh` (dry-run by default) & `remediate_stig_report.yml` (tagged Ansible playbook skeleton skipping waived controls)
   - **Offline Single-File HTML Report** (zero CDN calls) with **5 audience-switchable views**:
     1. **Sponsor / Stakeholder** — overall rating, compliance %, CAT I open, drift count, changes since prior scan

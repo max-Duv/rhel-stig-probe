@@ -20,7 +20,9 @@ from .reporters.html_report import write_html_report
 from .reporters.json_csv import write_csv_report, write_json_report
 from .reporters.ohdf import write_ohdf
 from .reporters.oscal import write_oscal_ar
+from .reporters.oscal_poam import write_oscal_poam
 from .reporters.remediate import write_remediation_ansible, write_remediation_sh
+from .reporters.sarif import write_sarif
 from .scap_parser import default_ssg_datastream, parse_xccdf_results, run_oscap_scan
 
 
@@ -33,6 +35,8 @@ def _write_all_outputs(doc: Dict[str, Any], out_dir: Path, stem: str = "stig_rep
         "cklb": str(out_dir / f"{stem}.cklb"),
         "ohdf": str(out_dir / f"{stem}.ohdf.json"),
         "oscal": str(out_dir / f"{stem}.oscal.json"),
+        "poam": str(out_dir / f"{stem}_poam.oscal.json"),
+        "sarif": str(out_dir / f"{stem}.sarif.json"),
         "sh": str(out_dir / f"remediate_{stem}.sh"),
         "yml": str(out_dir / f"remediate_{stem}.yml"),
         "html": str(out_dir / f"{stem}.html"),
@@ -43,6 +47,8 @@ def _write_all_outputs(doc: Dict[str, Any], out_dir: Path, stem: str = "stig_rep
     write_cklb(doc, paths["cklb"])
     write_ohdf(doc, paths["ohdf"])
     write_oscal_ar(doc, paths["oscal"])
+    write_oscal_poam(doc.get("findings", []), doc, Path(paths["poam"]))
+    write_sarif(doc.get("findings", []), doc, Path(paths["sarif"]))
     write_remediation_sh(doc, paths["sh"])
     write_remediation_ansible(doc, paths["yml"])
     write_html_report(doc, paths["html"])
