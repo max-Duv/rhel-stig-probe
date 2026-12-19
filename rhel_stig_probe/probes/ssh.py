@@ -58,8 +58,8 @@ def _parse_sshd_file(path: Path, vals: Dict[str, str], seen: Set[Path], notes: L
         k = parts[0].lower()
         v = parts[1].strip()
         if k == "match":
-            notes.append(f"Match block present in {path.name} (verify effective rules)")
-            break
+            notes.append(f"Match block present in {path.name}: '{v}' (verify effective rules)")
+            continue
         if k == "include":
             pattern = v if v.startswith("/") else str(Path("/etc/ssh") / v)
             for inc in sorted(glob.glob(pattern)):
@@ -104,6 +104,8 @@ def run_ssh_probes(ctx: ProbeContext) -> List[ProbeResult]:
         ]
 
     cfg_map, cfg_perm_denied, notes = _parse_sshd_config_files()
+    has_match_blocks = any("Match block present" in n for n in notes)
+
     rc, stdout, stderr = run_cmd(["sshd", "-T"])
     rt_map: Dict[str, str] = {}
     need_priv = False
@@ -114,6 +116,16 @@ def run_ssh_probes(ctx: ProbeContext) -> List[ProbeResult]:
                 rt_map[parts[0].lower()] = parts[1].strip().lower()
     elif rc != 127 and ("permission" in stderr.lower() or not ctx.host.is_root):
         need_priv = True
+
+    # If Match blocks exist, also test the worst-case context (root from any host)
+    rt_root_map: Dict[str, str] = {}
+    if has_match_blocks and rc == 0:
+        rc2, stdout2, _ = run_cmd(["sshd", "-T", "-C", "user=root,host=0.0.0.0,addr=0.0.0.0"])
+        if rc2 == 0:
+            for line in stdout2.splitlines():
+                parts = line.strip().split(None, 1)
+                if len(parts) == 2:
+                    rt_root_map[parts[0].lower()] = parts[1].strip().lower()
 
     note_suffix = f" | {'; '.join(notes)}" if notes else ""
     for pid, title, sev, refs, key, exp, ccis in SSH_CHECKS:
@@ -128,7 +140,18 @@ def run_ssh_probes(ctx: ProbeContext) -> List[ProbeResult]:
         else:
             r_val = rt_map.get(key, "")
             r_state = _eval_ssh_val(r_val, exp)
-            ev = f"config({key})={c_val or '<unset>'} | live(sshd -T)={r_val or '<unset>'} (expected {exp}){note_suffix}"
+            ev = f"config({key})={c_val or '<unset>'} | live(sshd -T)={r_val or '<unset>'} (expected {exp})"
+
+            # Check root-context if Match blocks present — if the root context
+            # is worse than the default context, that's the real runtime state
+            if rt_root_map:
+                r_root_val = rt_root_map.get(key, "")
+                r_root_state = _eval_ssh_val(r_root_val, exp)
+                ev += f" | live(sshd -T -C root)={r_root_val or '<unset>'}"
+                if r_root_state == "FAIL" and r_state == "PASS":
+                    r_state = "FAIL"
+                    ev += " [!Match block overrides default to non-compliant value]"
+            ev += note_suffix
 
         rem = f"Set '{key}' in /etc/ssh/sshd_config.d/00-stig.conf (first-match-wins) and run: systemctl reload sshd"
         out.append(ProbeResult(pid, "SSH", title, sev, refs, c_state, r_state, ev, rem, False, ccis))

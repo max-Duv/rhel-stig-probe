@@ -7,11 +7,18 @@ from ..models import ProbeResult
 from .common import ProbeContext, read_text, strip_inline_comment
 
 
-def _check_ini_flag(text: str, key: str, expected: str) -> str:
+def _check_ini_flag(text: str, key: str, expected: str, section: str = "main") -> str:
+    """Return the last value for key within the given INI section."""
     val = ""
+    in_section = False
     for ln in text.splitlines():
         s = ln.strip()
-        if not s or s.startswith("#") or "=" not in s:
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("[") and s.endswith("]"):
+            in_section = s[1:-1].strip().lower() == section.lower()
+            continue
+        if not in_section or "=" not in s:
             continue
         k, v = s.split("=", 1)
         if k.strip().lower() == key.lower():

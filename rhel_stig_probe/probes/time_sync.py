@@ -62,17 +62,15 @@ def run_time_sync_probes(ctx: ProbeContext) -> List[ProbeResult]:
     src_lines = [ln for ln in active_lines if re.match(r"^(server|pool)\s+", ln, re.IGNORECASE)]
     has_src = len(src_lines) > 0
     has_nts = any(bool(re.search(r"\bnts\b", ln, re.IGNORECASE)) for ln in src_lines)
+    CHRONY_DEFAULT_MAXPOLL = 10
     maxpolls: List[int] = []
     all_maxpoll_ok = has_src
     for ln in src_lines:
         m = re.search(r"\bmaxpoll\s+(\d+)", ln, re.IGNORECASE)
-        if not m:
+        mp = int(m.group(1)) if m else CHRONY_DEFAULT_MAXPOLL
+        maxpolls.append(mp)
+        if mp > 16:
             all_maxpoll_ok = False
-        else:
-            mp = int(m.group(1))
-            maxpolls.append(mp)
-            if mp > 16:
-                all_maxpoll_ok = False
 
     c_tim = "NEEDS_PRIVILEGE" if (perm_denied and not src_lines) else ("PASS" if all_maxpoll_ok else "FAIL")
     r_tim = "PASS" if (all_maxpoll_ok and synced) else "FAIL"

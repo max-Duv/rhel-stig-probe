@@ -7,7 +7,9 @@ from typing import Any, Dict, List
 
 def _ohdf_status(status: str) -> str:
     s = (status or "").upper()
-    if s in ("VERIFIED_PASS", "WAIVED"):
+    if s == "VERIFIED_PASS":
+        return "passed"
+    if s == "WAIVED":
         return "passed"
     if s == "NOT_APPLICABLE":
         return "not applicable"
@@ -30,8 +32,9 @@ def write_ohdf(doc: Dict[str, Any], path: str) -> None:
     host = doc.get("host", {})
     controls: List[Dict[str, Any]] = []
     for f in doc.get("findings", []):
-        res_status = _ohdf_status(str(f.get("status", "")))
-        controls.append({
+        finding_status = str(f.get("status", ""))
+        res_status = _ohdf_status(finding_status)
+        control: Dict[str, Any] = {
             "id": str(f.get("stig_id") or f.get("id")),
             "title": str(f.get("title", "")),
             "desc": str(f.get("evidence", "")),
@@ -43,7 +46,7 @@ def write_ohdf(doc: Dict[str, Any], path: str) -> None:
                 "domain": str(f.get("domain", "SYSTEM")),
                 "config_state": str(f.get("config_state", "")),
                 "runtime_state": str(f.get("runtime_state", "")),
-                "stig_probe_status": str(f.get("status", "")),
+                "stig_probe_status": finding_status,
                 "fix": str(f.get("remediation", "")),
             },
             "code": "",
@@ -51,13 +54,23 @@ def write_ohdf(doc: Dict[str, Any], path: str) -> None:
             "results": [
                 {
                     "status": res_status,
-                    "code_desc": f"{f.get('title', '')} [{f.get('status', '')}]",
+                    "code_desc": f"{f.get('title', '')} [{finding_status}]",
                     "message": str(f.get("evidence", "")),
                     "run_time": 0.01,
                     "start_time": str(doc.get("timestamp_utc", "")),
                 }
             ],
-        })
+        }
+        waiver = f.get("waiver")
+        if finding_status.upper() == "WAIVED" and isinstance(waiver, dict):
+            control["waiver_data"] = {
+                "expiration_date": str(waiver.get("expires", "")),
+                "justification": str(waiver.get("reason", "Approved exception")),
+                "run": {
+                    "summary": f"Waived by {waiver.get('approver', 'ISSM')} (expires {waiver.get('expires', 'N/A')})",
+                },
+            }
+        controls.append(control)
 
     ohdf = {
         "platform": {

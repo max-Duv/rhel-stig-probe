@@ -49,11 +49,18 @@ def run_auth_pam_probes(ctx: ProbeContext) -> List[ProbeResult]:
     try:
         st = os.stat("/etc/shadow")
         mode = stat.S_IMODE(st.st_mode)
-        ok = mode == 0 and st.st_uid == 0 and st.st_gid == 0
+        is_rhel9 = (ctx.host.major_version or 0) >= 9
+        # RHEL 9 STIG allows 0000 or 0640 with root ownership
+        if is_rhel9:
+            ok = mode in (0, 0o640) and st.st_uid == 0
+            expected_desc = "0000 or 0640, root-owned"
+        else:
+            ok = mode == 0 and st.st_uid == 0 and st.st_gid == 0
+            expected_desc = "0000 root:root"
         out.append(ProbeResult(
-            "PRB-AUTH-001", "AUTH_PAM", "/etc/shadow permissions == 0000 and root:root", "high",
+            "PRB-AUTH-001", "AUTH_PAM", "/etc/shadow permissions compliant", "high",
             ["RHEL-08-010010", "RHEL-09-232250"], "PASS" if ok else "FAIL", "PASS" if ok else "FAIL",
-            f"mode=0{mode:03o} uid={st.st_uid} gid={st.st_gid} (expected 0000 root:root)",
+            f"mode=0{mode:03o} uid={st.st_uid} gid={st.st_gid} (expected {expected_desc})",
             "chown root:root /etc/shadow && chmod 0000 /etc/shadow", False, ["CCI-000366"],
         ))
     except OSError as ex:
