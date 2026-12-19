@@ -164,7 +164,7 @@ def summarize_findings(findings: List[Finding]) -> Dict[str, object]:
         "CAT III": {"total": 0, "open": 0, "pass": 0, "drift": 0},
     }
     by_domain: Dict[str, Dict[str, int]] = {}
-    open_states = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"}
+    open_states = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
     drift_states = {"CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"}
 
     for f in findings:

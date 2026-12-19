@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable, List
 
 from ..models import ProbeResult
@@ -30,9 +34,70 @@ ALL_PROBE_MODULES: List[tuple[str, ProbeFn]] = [
     ("TIME_SYNC", run_time_sync_probes),
 ]
 
+_print_lock = threading.Lock()
 
-def run_all_probes(ctx: ProbeContext) -> List[ProbeResult]:
+
+def _summarize_probe(results: List[ProbeResult]) -> str:
+    counts: dict[str, int] = {}
+    for r in results:
+        for state in (r.config_state, r.runtime_state):
+            s = state.upper() if state else "NOT_CHECKED"
+            if s == "PASS":
+                counts["PASS"] = counts.get("PASS", 0) + 1
+            elif s == "FAIL":
+                counts["FAIL"] = counts.get("FAIL", 0) + 1
+            elif s != "NOT_CHECKED":
+                counts[s] = counts.get(s, 0) + 1
+    parts = []
+    for key in ("PASS", "FAIL", "NOT_CHECKED", "NEEDS_PRIVILEGE", "NOT_APPLICABLE"):
+        n = counts.get(key, 0)
+        if n:
+            parts.append(f"{n} {key}")
+    return ", ".join(parts) if parts else "no checks"
+
+
+def _vlog(msg: str) -> None:
+    with _print_lock:
+        print(msg, file=sys.stderr, flush=True)
+
+
+def run_all_probes(
+    ctx: ProbeContext,
+    verbose: bool = False,
+    workers: int = 1,
+) -> List[ProbeResult]:
     results: List[ProbeResult] = []
-    for _, fn in ALL_PROBE_MODULES:
-        results.extend(fn(ctx))
+
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {}
+            for name, fn in ALL_PROBE_MODULES:
+                if verbose:
+                    _vlog(f"[PROBE] {name} ... queued")
+                futures[pool.submit(_run_one, name, fn, ctx, verbose)] = name
+            for f in as_completed(futures):
+                probe_results = f.result()
+                results.extend(probe_results)
+    else:
+        for name, fn in ALL_PROBE_MODULES:
+            probe_results = _run_one(name, fn, ctx, verbose)
+            results.extend(probe_results)
+
     return results
+
+
+def _run_one(
+    name: str,
+    fn: ProbeFn,
+    ctx: ProbeContext,
+    verbose: bool,
+) -> List[ProbeResult]:
+    if verbose:
+        _vlog(f"[PROBE] {name} ...")
+    t0 = time.monotonic()
+    probe_results = fn(ctx)
+    elapsed = time.monotonic() - t0
+    if verbose:
+        summary = _summarize_probe(probe_results)
+        _vlog(f"[PROBE] {name} ... {len(probe_results)} checks ({summary}) [{elapsed:.2f}s]")
+    return probe_results
