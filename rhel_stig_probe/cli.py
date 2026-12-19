@@ -12,6 +12,8 @@ from . import __version__
 from .bundle import create_evidence_bundle, verify_evidence_bundle
 from .classify import classify_all, summarize_findings
 from .compare import compare_scans
+from .config import apply_config_defaults
+from .fleet import aggregate_reports
 from .exceptions import load_exceptions
 from .os_detect import detect_host, read_boot_id
 from .probes.common import ProbeContext
@@ -151,6 +153,7 @@ def _write_all_outputs(
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
+    apply_config_defaults(args)
     verbose = getattr(args, "verbose", False)
 
     if not args.stem or Path(args.stem).name != args.stem or args.stem in (".", ".."):
@@ -289,6 +292,31 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_aggregate(args: argparse.Namespace) -> int:
+    import glob as globmod
+    paths: List[str] = []
+    for pattern in args.inputs:
+        expanded = globmod.glob(pattern, recursive=True)
+        if expanded:
+            paths.extend(expanded)
+        elif Path(pattern).is_file():
+            paths.append(pattern)
+    if not paths:
+        print("ERROR: No JSON report files found.", file=sys.stderr)
+        return 2
+    try:
+        result = aggregate_reports(paths)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
+        print(f"ERROR: {ex}", file=sys.stderr)
+        return 2
+    if args.out:
+        Path(args.out).write_text(json.dumps(result, indent=2), encoding="utf-8")
+        print(f"Fleet report: {args.out} ({result['fleet_summary']['total_hosts']} hosts)")
+    else:
+        print(json.dumps(result, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rhel-stig-probe", description="Air-gapped RHEL 8/9+ STIG validator with active runtime probing")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -320,6 +348,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     lp = sub.add_parser("list-probes", help="List registered active runtime probe domains")
     lp.set_defaults(func=cmd_list_probes)
+
+    ag = sub.add_parser("aggregate", help="Merge multiple scan JSONs into a fleet-level report")
+    ag.add_argument("inputs", nargs="+", help="Paths or globs to scan JSON files (e.g., /var/stig/*.json)")
+    ag.add_argument("-o", "--out", help="Write fleet JSON to file (default: stdout)")
+    ag.set_defaults(func=cmd_aggregate)
 
     cp = sub.add_parser("compare", help="Diff two scan JSON files for regressions and drift")
     cp.add_argument("prior", help="Path to PRIOR scan JSON (the baseline)")
