@@ -1,0 +1,10 @@
+{
+  "exceptions": [
+    {
+      "rule_id": "RHEL-08-010540",
+      "reason": "Legacy X11 forwarding temporarily required for isolated lab console maintenance",
+      "approver": "ISSM-LAB-01",
+      "expires": "2027-06-30"
+    }
+  ]
+}

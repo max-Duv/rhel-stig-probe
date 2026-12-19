@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Dict, List, Set
+
+from ..models import ProbeResult
+from .common import ProbeContext, read_text
+
+RESTRICTED_MODULES = [
+    ("PRB-MOD-001", "usb-storage", "medium", ["RHEL-08-040080", "RHEL-09-291010"], ["CCI-001958"]),
+    ("PRB-MOD-002", "dccp", "medium", ["RHEL-08-040020", "RHEL-09-213085"], ["CCI-000381"]),
+    ("PRB-MOD-003", "sctp", "medium", ["RHEL-08-040021", "RHEL-09-213090"], ["CCI-000381"]),
+    ("PRB-MOD-004", "tipc", "medium", ["RHEL-08-040022", "RHEL-09-213095"], ["CCI-000381"]),
+    ("PRB-MOD-005", "cramfs", "low", ["RHEL-08-040026", "RHEL-09-213080"], ["CCI-000381"]),
+    ("PRB-MOD-006", "bluetooth", "medium", ["RHEL-08-040024", "RHEL-09-291030"], ["CCI-000381"]),
+]
+
+
+def _load_modprobe_rules() -> tuple[Set[str], Set[str]]:
+    install_disabled: Set[str] = set()
+    blacklisted: Set[str] = set()
+    d = Path("/etc/modprobe.d")
+    if not d.is_dir():
+        return install_disabled, blacklisted
+    for f in sorted(d.glob("*.conf")):
+        txt = read_text(str(f))
+        if not txt or txt == "__PERMISSION_DENIED__":
+            continue
+        for ln in txt.splitlines():
+            s = ln.split("#", 1)[0].strip()
+            if not s:
+                continue
+            m_inst = re.match(r"^install\s+(\S+)\s+/bin/(true|false)\s*$", s)
+            if m_inst:
+                install_disabled.add(m_inst.group(1).replace("-", "_"))
+            m_bl = re.match(r"^blacklist\s+(\S+)\s*$", s)
+            if m_bl:
+                blacklisted.add(m_bl.group(1).replace("-", "_"))
+    return install_disabled, blacklisted
+
+
+def _load_live_modules() -> Set[str]:
+    txt = read_text("/proc/modules") or ""
+    if txt == "__PERMISSION_DENIED__":
+        return set()
+    return {ln.split()[0].replace("-", "_") for ln in txt.splitlines() if ln.strip()}
+
+
+def run_kernel_module_probes(ctx: ProbeContext) -> List[ProbeResult]:
+    if not ctx.is_linux:
+        return [
+            ProbeResult(pid, "KERNEL_MODULES", f"Kernel module '{mod}' disabled and unloaded", sev, refs,
+                        "NOT_APPLICABLE", "NOT_APPLICABLE", "Skipped on non-Linux host",
+                        f"Add 'install {mod} /bin/false' and 'blacklist {mod}' in /etc/modprobe.d/stig.conf", False, ccis)
+            for pid, mod, sev, refs, ccis in RESTRICTED_MODULES
+        ]
+
+    disabled, blacklisted = _load_modprobe_rules()
+    live = _load_live_modules()
+    out: List[ProbeResult] = []
+    for pid, mod, sev, refs, ccis in RESTRICTED_MODULES:
+        key = mod.replace("-", "_")
+        c_ok = key in disabled and key in blacklisted
+        r_ok = key not in live
+        ev = f"install_disabled={key in disabled} | blacklist={key in blacklisted} | loaded={key in live}"
+        rem = f"Add 'install {mod} /bin/false' and 'blacklist {mod}' to /etc/modprobe.d/99-stig.conf; unload with rmmod {mod}"
+        out.append(ProbeResult(pid, "KERNEL_MODULES", f"Kernel module '{mod}' disabled and unloaded", sev, refs,
+                               "PASS" if c_ok else "FAIL", "PASS" if r_ok else "FAIL", ev, rem, False, ccis))
+    return out

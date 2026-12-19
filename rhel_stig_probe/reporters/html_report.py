@@ -1,0 +1,423 @@
+from __future__ import annotations
+
+import html
+import json
+from pathlib import Path
+from typing import Any, Dict
+
+
+def write_html_report(doc: Dict[str, Any], path: str) -> None:
+    """Writes a 100% offline, zero-CDN, print-ready HTML report with 5 audience views."""
+    payload = json.dumps(doc).replace("</", "<\\/").replace("<!--", "\\u003c!--")
+    host = doc.get("host", {})
+    title = html.escape(f"RHEL STIG Probe Report — {host.get('hostname', 'host')}")
+
+    page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{title}</title>
+<style>
+  :root {{
+    --bg: #0d1117; --panel: #161b22; --panel2: #1c222b; --line: #2d3643;
+    --text: #e6edf3; --muted: #8b949e; --ok: #3fb950; --warn: #d29922;
+    --err: #f85149; --info: #58a6ff; --track: #212832;
+    --mono: "Cascadia Code", Consolas, "Liberation Mono", ui-monospace, Menlo, monospace;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  }}
+  [data-theme="light"] {{
+    --bg: #f6f8fa; --panel: #ffffff; --panel2: #f0f3f6; --line: #d0d7de;
+    --text: #1f2328; --muted: #57606a; --ok: #1a7f37; --warn: #9a6700;
+    --err: #cf222e; --info: #0969da; --track: #e5e7eb;
+  }}
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{ background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; line-height: 1.48; }}
+  .num {{ font-variant-numeric: tabular-nums; font-family: var(--mono); }}
+
+  header {{
+    position: sticky; top: 0; z-index: 30;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+    padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  }}
+  h1 {{ font-size: 16px; font-weight: 700; letter-spacing: 0.01em; }}
+  .sub {{ font-family: var(--mono); font-size: 11px; color: var(--muted); }}
+  .hdr-actions {{ display: flex; align-items: center; gap: 8px; }}
+  .icon-btn {{
+    background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+    padding: 5px 10px; border-radius: 4px; font-family: var(--mono); font-size: 11px; cursor: pointer;
+  }}
+  .icon-btn:hover {{ border-color: var(--info); }}
+
+  nav {{
+    position: sticky; top: 59px; z-index: 25;
+    display: flex; gap: 6px; padding: 8px 20px; background: var(--panel2);
+    border-bottom: 1px solid var(--line); flex-wrap: wrap; align-items: center;
+  }}
+  .tab {{
+    padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+    cursor: pointer; font-weight: 600; font-size: 12px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px;
+  }}
+  .tab.active {{ background: var(--info); color: #ffffff; border-color: var(--info); }}
+  .tab .cnt {{ font-family: var(--mono); font-size: 10px; padding: 1px 5px; border-radius: 10px; background: rgba(128,128,128,0.18); }}
+  .tab .kcap {{ font-family: var(--mono); font-size: 9.5px; opacity: 0.65; }}
+
+  main {{ padding: 18px 20px; max-width: 1420px; margin: 0 auto; }}
+  .view {{ display: none; }}
+  .view.active {{ display: block; }}
+
+  .hero-grid {{ display: grid; grid-template-columns: 220px 220px 1fr; gap: 12px; margin-bottom: 14px; align-items: stretch; }}
+  .gauge-card {{
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px 12px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }}
+  .kpis {{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }}
+  .kpi {{ background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: center; }}
+  .kpi .k {{ font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }}
+  .kpi .v {{ font-family: var(--mono); font-size: 22px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }}
+
+  .card {{ background: var(--panel); border: 1px solid var(--line); border-radius: 6px; margin-bottom: 14px; overflow: hidden; break-inside: avoid; }}
+  .card-h {{ padding: 9px 14px; background: var(--panel2); border-bottom: 1px solid var(--line); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }}
+  .card-b {{ padding: 12px 14px; }}
+
+  .delta-strip {{ display: flex; flex-wrap: wrap; gap: 10px; }}
+  .delta-pill {{ border: 1px solid var(--line); border-radius: 5px; padding: 7px 12px; background: var(--panel2); font-family: var(--mono); font-size: 12px; }}
+
+  .stacked-row {{ display: grid; grid-template-columns: 64px 1fr 120px; gap: 10px; align-items: center; margin-bottom: 8px; }}
+  .stacked-row svg {{ width: 100%; height: 22px; display: block; cursor: pointer; }}
+  .legend {{ display: flex; gap: 14px; font-size: 11px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }}
+  .legend i {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }}
+
+  .hm-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }}
+  .hm-cell {{ border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; cursor: pointer; background: var(--panel2); transition: border-color 0.12s; }}
+  .hm-cell:hover {{ border-color: var(--info); }}
+  .hm-ok {{ border-left: 4px solid var(--ok); }}
+  .hm-warn {{ border-left: 4px solid var(--warn); }}
+  .hm-err {{ border-left: 4px solid var(--err); }}
+  .hm-name {{ font-family: var(--mono); font-weight: 700; font-size: 12px; margin-bottom: 4px; }}
+  .hm-meta {{ font-family: var(--mono); font-size: 11px; color: var(--muted); }}
+
+  .toolbar {{ display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }}
+  input, select {{ background: var(--bg); border: 1px solid var(--line); color: var(--text); padding: 6px 9px; border-radius: 4px; font-family: var(--mono); font-size: 11.5px; }}
+  input:focus, select:focus {{ outline: none; border-color: var(--info); }}
+
+  table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
+  th {{ text-align: left; padding: 8px 10px; background: var(--panel2); color: var(--muted); font-family: var(--mono); font-size: 10.5px; border-bottom: 1px solid var(--line); text-transform: uppercase; letter-spacing: 0.04em; }}
+  td {{ padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }}
+  tr.data-row {{ cursor: pointer; break-inside: avoid; }}
+  tr.data-row:hover {{ background: rgba(128,128,128,0.06); }}
+  tr.drawer-row {{ display: none; background: var(--panel2); }}
+  tr.drawer-row.open {{ display: table-row; }}
+
+  pre.cmd {{
+    background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
+    padding: 7px 9px; font-family: var(--mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; color: var(--text);
+  }}
+  .copy-btn {{
+    margin-top: 5px; background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+    font-family: var(--mono); font-size: 10px; padding: 3px 8px; border-radius: 3px; cursor: pointer;
+  }}
+  .copy-btn:hover {{ border-color: var(--info); }}
+  .badge {{ display: inline-block; padding: 2px 7px; border-radius: 3px; font-family: var(--mono); font-size: 10px; font-weight: 700; border: 1px solid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }}
+  .b-ok {{ color: var(--ok); border-color: var(--ok); background: rgba(63,185,80,0.12); }}
+  .b-err {{ color: var(--err); border-color: var(--err); background: rgba(248,81,73,0.12); }}
+  .b-warn {{ color: var(--warn); border-color: var(--warn); background: rgba(210,153,34,0.12); }}
+  .b-info {{ color: var(--info); border-color: var(--info); background: rgba(88,166,255,0.12); }}
+
+  @media (max-width: 960px) {{ .hero-grid {{ grid-template-columns: 1fr; }} }}
+  @page {{ margin: 12mm; size: letter landscape; }}
+  @media print {{
+    :root {{
+      --bg: #ffffff; --panel: #ffffff; --panel2: #f0f3f6; --line: #c7ced6;
+      --text: #000000; --muted: #333333; --ok: #1a7f37; --warn: #9a6700;
+      --err: #cf222e; --info: #0969da; --track: #e5e7eb;
+    }}
+    header {{ position: static; }}
+    nav, .toolbar, .no-print, .copy-btn {{ display: none !important; }}
+    .view {{ display: block !important; break-before: page; }}
+    .view:first-of-type {{ break-before: auto; }}
+    tr.drawer-row {{ display: table-row !important; }}
+  }}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>RHEL STIG Probe — Compliance &amp; Runtime Drift Report</h1>
+    <div class="sub" id="hdrMeta"></div>
+  </div>
+  <div class="hdr-actions no-print">
+    <span class="sub" id="hdrTime"></span>
+    <button class="icon-btn" id="themeBtn" title="Toggle Dark/Light Theme">Theme</button>
+    <button class="icon-btn" id="printBtn" title="Print / Save PDF">Print / PDF</button>
+  </div>
+</header>
+<nav>
+  <button class="tab active" data-v="sponsor"><span class="kcap">1</span>Sponsor / Stakeholder</button>
+  <button class="tab" data-v="issm"><span class="kcap">2</span>ISSM</button>
+  <button class="tab" data-v="isso"><span class="kcap">3</span>ISSO <span class="cnt" id="cntIsso">0</span></button>
+  <button class="tab" data-v="architect"><span class="kcap">4</span>Security Architect</button>
+  <button class="tab" data-v="sysadmin"><span class="kcap">5</span>Systems Admin <span class="cnt" id="cntSys">0</span></button>
+</nav>
+<main>
+  <section class="view active" id="v-sponsor"></section>
+  <section class="view" id="v-issm"></section>
+  <section class="view" id="v-isso"></section>
+  <section class="view" id="v-architect"></section>
+  <section class="view" id="v-sysadmin"></section>
+</main>
+<script>
+const DOC = {payload};
+const S = DOC.summary || {{}};
+const F = DOC.findings || [];
+const OPEN = new Set(["CONFIRMED_FAIL","CONFIG_PASS_RUNTIME_FAIL","RUNTIME_PASS_CONFIG_FAIL"]);
+const DRIFT = new Set(["CONFIG_PASS_RUNTIME_FAIL","RUNTIME_PASS_CONFIG_FAIL"]);
+const $ = id => document.getElementById(id);
+
+function esc(s) {{ return String(s ?? "").replace(/[&<>"']/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c])); }}
+function badge(st) {{
+  const cls = st==="VERIFIED_PASS"?"b-ok":(OPEN.has(st)?"b-err":(st==="WAIVED"?"b-warn":"b-info"));
+  return `<span class="badge ${{cls}}">${{esc(st)}}</span>`;
+}}
+function gaugeSvg(val, label, forceErr) {{
+  const pct = Math.max(0, Math.min(100, Number(val) || 0));
+  const arc = 251.33;
+  const off = arc * (1 - pct / 100);
+  const col = forceErr || pct < 60 ? "var(--err)" : (pct < 85 ? "var(--warn)" : "var(--ok)");
+  return `<svg viewBox="0 0 220 128" width="190" height="112" role="img" aria-label="${{esc(label)}} ${{pct}}">
+    <title>${{esc(label)}}: ${{pct}}</title>
+    <path d="M 30 105 A 80 80 0 0 1 190 105" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round"/>
+    <path d="M 30 105 A 80 80 0 0 1 190 105" fill="none" stroke="${{col}}" stroke-width="14" stroke-linecap="round"
+      stroke-dasharray="${{arc}}" stroke-dashoffset="${{off.toFixed(2)}}"/>
+    <text x="110" y="88" text-anchor="middle" fill="var(--text)" font-size="28" font-weight="700" font-family="var(--mono)">${{pct}}</text>
+    <text x="110" y="110" text-anchor="middle" fill="var(--muted)" font-size="10" font-family="var(--mono)" letter-spacing="0.06em">${{esc(label)}}</text>
+  </svg>`;
+}}
+function catBarsHtml() {{
+  return ["CAT I","CAT II","CAT III"].map(c => {{
+    const d = S.by_cat?.[c] || {{total:0,pass:0,open:0,drift:0}};
+    const nonDriftOpen = Math.max(0, d.open - d.drift);
+    const other = Math.max(0, d.total - d.pass - d.open);
+    const tot = Math.max(1, d.total);
+    const segs = [
+      [d.pass, "var(--ok)", "PASS", "VERIFIED_PASS"],
+      [d.drift, "var(--warn)", "DRIFT", "DRIFT"],
+      [nonDriftOpen, "var(--err)", "OPEN", "OPEN"],
+      [other, "var(--track)", "OTHER", "ALL"]
+    ];
+    let x = 0;
+    const rects = segs.map(([n, col, lbl, flt]) => {{
+      const w = (n / tot) * 420;
+      const r = w > 0 ? `<rect x="${{x.toFixed(1)}}" y="0" width="${{w.toFixed(1)}}" height="22" fill="${{col}}" data-jump-cat="${{c}}" data-jump-st="${{flt}}"><title>${{c}} ${{lbl}}: ${{n}}</title></rect>` : "";
+      x += w; return r;
+    }}).join("");
+    return `<div class="stacked-row"><b class="num">${{c}}</b>
+      <svg viewBox="0 0 420 22" preserveAspectRatio="none"><rect width="420" height="22" fill="var(--track)"/>${{rects}}</svg>
+      <span class="num" style="text-align:right;font-size:11px;color:var(--muted)">${{d.pass}} ok / ${{d.open}} open</span></div>`;
+  }}).join("") + `<div class="legend"><span><i style="background:var(--ok)"></i>Verified Pass</span><span><i style="background:var(--warn)"></i>Runtime Drift</span><span><i style="background:var(--err)"></i>Confirmed Open</span><span><i style="background:var(--track)"></i>Waived / Manual / N/A</span></div>`;
+}}
+
+function switchTab(v) {{
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.v === v));
+  document.querySelectorAll(".view").forEach(sec => sec.classList.toggle("active", sec.id === "v-" + v));
+}}
+function copyText(txt, btn) {{
+  const done = () => {{ const old = btn.textContent; btn.textContent = "Copied"; setTimeout(() => btn.textContent = old, 1400); }};
+  if (navigator.clipboard && navigator.clipboard.writeText) {{
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+  }} else fallbackCopy(txt, done);
+}}
+function fallbackCopy(txt, cb) {{
+  const ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  try {{ document.execCommand("copy"); cb(); }} finally {{ document.body.removeChild(ta); }}
+}}
+
+$("hdrMeta").textContent = `${{DOC.host?.hostname || "host"}}  |  ${{DOC.host?.pretty_name || ""}}  |  root=${{DOC.host?.is_root}}  |  intrusive=${{DOC.allow_intrusive}}`;
+$("hdrTime").textContent = `UTC: ${{DOC.timestamp_utc || ""}}`;
+$("cntIsso").textContent = F.length;
+const actionItems = F.filter(f => OPEN.has(f.status) || f.status === "NEEDS_PRIVILEGE");
+$("cntSys").textContent = actionItems.length;
+
+try {{
+  const saved = localStorage.getItem("stig_theme");
+  if (saved) document.documentElement.setAttribute("data-theme", saved);
+}} catch (_) {{}}
+$("themeBtn").onclick = () => {{
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  try {{ localStorage.setItem("stig_theme", next); }} catch (_) {{}}
+}};
+$("printBtn").onclick = () => window.print();
+
+function renderSponsor() {{
+  const openCnt = F.filter(f => OPEN.has(f.status)).length;
+  const cat1Open = (S.by_cat?.["CAT I"]?.open) || 0;
+  const driftCnt = F.filter(f => DRIFT.has(f.status)).length;
+  const waivedCnt = S.by_status?.WAIVED || 0;
+  const scored = S.scored ?? 0;
+  const rating = scored === 0 ? "NO DATA" : (cat1Open > 0 ? "AT RISK" : (openCnt > 5 ? "CONDITIONAL" : "STRONG"));
+  const rCol = scored === 0 ? "var(--info)" : (cat1Open > 0 ? "var(--err)" : (openCnt > 5 ? "var(--warn)" : "var(--ok)"));
+  let cmpHtml = "";
+  if (DOC.comparison) {{
+    const reg = (DOC.comparison.regressions || []).length;
+    const rem = (DOC.comparison.remediated || []).length;
+    const dr = (DOC.comparison.new_drift || []).length;
+    const rm = (DOC.comparison.removed || []).length;
+    cmpHtml = `<div class="card"><div class="card-h">Change Since Prior Scan</div><div class="card-b"><div class="delta-strip">
+      <div class="delta-pill" style="color:${{reg?"var(--err)":"var(--muted)"}}">+${{reg}} Regressions</div>
+      <div class="delta-pill" style="color:${{rem?"var(--ok)":"var(--muted)"}}">−${{rem}} Remediated</div>
+      <div class="delta-pill" style="color:${{dr?"var(--warn)":"var(--muted)"}}">Δ${{dr}} New Drift</div>
+      <div class="delta-pill">${{rm}} Removed</div>
+      <div class="delta-pill">${{DOC.comparison.unchanged_open ?? 0}} Unchanged Open</div>
+    </div></div></div>`;
+  }}
+  $("v-sponsor").innerHTML = `
+    <div class="hero-grid">
+      <div class="gauge-card">${{gaugeSvg(S.hardening_index ?? 0, "HARDENING INDEX", cat1Open > 0)}}</div>
+      <div class="gauge-card">${{gaugeSvg(S.compliance_pct ?? 0, "COMPLIANCE %", false)}}</div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">Overall Posture</div><div class="v" style="color:${{rCol}}">${{rating}}</div></div>
+        <div class="kpi"><div class="k">CAT I Open</div><div class="v" style="color:${{cat1Open?"var(--err)":"var(--ok)"}}">${{cat1Open}}</div></div>
+        <div class="kpi"><div class="k">Config/Runtime Drift</div><div class="v" style="color:${{driftCnt?"var(--warn)":"var(--ok)"}}">${{driftCnt}}</div></div>
+        <div class="kpi"><div class="k">Approved Waivers</div><div class="v">${{waivedCnt}}</div></div>
+      </div>
+    </div>
+    ${{cmpHtml}}
+    <div class="card"><div class="card-h">CAT I – III Breakdown (Click Segment to Filter ISSO)</div><div class="card-b">${{catBarsHtml()}}</div></div>
+    <div class="card"><div class="card-h">Executive Summary</div><div class="card-b">
+      Out of <b class="num">${{scored}}</b> scored controls, <b class="num">${{S.by_status?.VERIFIED_PASS || 0}}</b> verified pass on both disk and runtime, <b class="num">${{openCnt}}</b> remain open, and <b class="num">${{driftCnt}}</b> exhibit silent drift between configuration files and live kernel/service state.
+      ${{cat1Open > 0 ? "<br/><br/><b style='color:var(--err)'>Priority Action:</b> Remediate or formally waive open CAT I findings before ATO decision." : ""}}
+    </div></div>`;
+}}
+
+function renderISSM() {{
+  const cats = ["CAT I","CAT II","CAT III"].map(c => {{
+    const d = S.by_cat?.[c] || {{total:0,pass:0,open:0,drift:0}};
+    const sc = d.pass + d.open;
+    const pct = sc ? `${{Math.round(d.pass / sc * 100)}}%` : "N/A";
+    return `<tr><td><b>${{c}}</b></td><td class="num">${{esc(d.total)}}</td><td class="num" style="color:var(--ok)">${{esc(d.pass)}}</td><td class="num" style="color:var(--err)">${{esc(d.open)}}</td><td class="num" style="color:var(--warn)">${{esc(d.drift)}}</td><td class="num">${{pct}}</td></tr>`;
+  }}).join("");
+  const waivers = F.filter(f => f.waiver);
+  const wRows = waivers.length ? waivers.map(f => `<tr><td class="num"><b>${{esc(f.stig_id)}}</b></td><td>${{esc(f.waiver.reason)}}</td><td>${{esc(f.waiver.approver)}}</td><td class="num">${{esc(f.waiver.expires)}}</td><td>${{f.waiver.expired?'<span class="badge b-err">EXPIRED</span>':'<span class="badge b-warn">ACTIVE</span>'}}</td></tr>`).join("") : `<tr><td colspan="5" style="color:var(--muted)">No exceptions/waivers loaded.</td></tr>`;
+  $("v-issm").innerHTML = `
+    <div class="card"><div class="card-h">Severity Distribution</div><div class="card-b">${{catBarsHtml()}}</div></div>
+    <div class="card"><div class="card-h">CAT I – III Summary Table</div><div class="card-b">
+      <table><thead><tr><th>Category</th><th>Total</th><th>Pass</th><th>Open</th><th>Drift</th><th>% Pass</th></tr></thead><tbody>${{cats}}</tbody></table>
+    </div></div>
+    <div class="card"><div class="card-h">Exceptions &amp; Waivers Register</div><div class="card-b">
+      <table><thead><tr><th>STIG ID</th><th>Reason</th><th>Approver</th><th>Expires</th><th>State</th></tr></thead><tbody>${{wRows}}</tbody></table>
+    </div></div>`;
+}}
+
+function renderISSO() {{
+  $("v-isso").innerHTML = `
+    <div class="card"><div class="card-h"><span>Control-by-Control Evidence (Click Row for Details)</span><span class="num">${{F.length}} controls</span></div>
+    <div class="card-b">
+      <div class="toolbar">
+        <input id="issoQ" placeholder="Search STIG ID, V-ID, CCI, title...  (/)" style="min-width:240px;" />
+        <select id="issoSt"><option value="ALL">All Statuses</option><option value="OPEN">Open Only</option><option value="DRIFT">Drift Only</option><option value="VERIFIED_PASS">Pass</option><option value="WAIVED">Waived</option><option value="MANUAL_REVIEW">Manual Review</option></select>
+        <select id="issoCat"><option value="ALL">All CATs</option><option value="CAT I">CAT I</option><option value="CAT II">CAT II</option><option value="CAT III">CAT III</option></select>
+      </div>
+      <table><thead><tr><th>STIG / V-ID</th><th>CAT</th><th>Domain</th><th>CCI</th><th>Status</th><th>CFG / RT</th></tr></thead><tbody id="issoBody"></tbody></table>
+    </div></div>`;
+  const fill = () => {{
+    const q = $("issoQ").value.toLowerCase();
+    const sf = $("issoSt").value;
+    const cf = $("issoCat").value;
+    const rows = F.filter(f => {{
+      if (sf === "OPEN" && !OPEN.has(f.status)) return false;
+      if (sf === "DRIFT" && !DRIFT.has(f.status)) return false;
+      if (!["ALL","OPEN","DRIFT"].includes(sf) && f.status !== sf) return false;
+      if (cf !== "ALL" && f.cat !== cf) return false;
+      return !q || `${{f.id}} ${{f.stig_id}} ${{f.vuln_id}} ${{f.domain}} ${{f.title}} ${{(f.cci_ids||[]).join(" ")}}`.toLowerCase().includes(q);
+    }});
+    $("issoBody").innerHTML = rows.map((f, idx) => `
+      <tr class="data-row" data-drw="${{idx}}">
+        <td class="num"><b>${{esc(f.stig_id)}}</b><br/><span style="color:var(--muted)">${{esc(f.vuln_id)}}</span></td>
+        <td class="num">${{esc(f.cat)}}</td>
+        <td class="num">${{esc(f.domain)}}</td>
+        <td class="num">${{esc((f.cci_ids||[]).join(", "))}}</td>
+        <td>${{badge(f.status)}}</td>
+        <td class="num">${{esc(f.config_state)}} / ${{esc(f.runtime_state)}}</td>
+      </tr>
+      <tr class="drawer-row" id="drw-${{idx}}"><td colspan="6">
+        <div style="margin-bottom:6px;"><b>${{esc(f.title)}}</b></div>
+        <div class="sub" style="margin-bottom:6px;">Evidence: ${{esc(f.evidence)}}</div>
+        ${{f.remediation ? `<pre class="cmd">${{esc(f.remediation)}}</pre><button class="copy-btn no-print" data-cmd="${{esc(f.remediation)}}">Copy Remediation</button>` : ""}}
+      </td></tr>`).join("");
+  }};
+  $("issoQ").oninput = fill; $("issoSt").onchange = fill; $("issoCat").onchange = fill;
+  fill();
+  window._issoFilter = (cat, st) => {{ switchTab("isso"); $("issoCat").value = cat || "ALL"; $("issoSt").value = st || "ALL"; fill(); }};
+  window._issoDomain = dom => {{ switchTab("isso"); $("issoQ").value = dom; $("issoSt").value = "ALL"; $("issoCat").value = "ALL"; fill(); }};
+}}
+
+function renderArchitect() {{
+  const entries = Object.entries(S.by_domain || {{}}).sort((a,b) => b[1].open - a[1].open);
+  const cells = entries.map(([dom, d]) => {{
+    const sc = d.pass + d.open;
+    const pct = sc ? Math.round(d.pass / sc * 100) : 100;
+    const cls = d.open > 0 && pct < 70 ? "hm-err" : (d.drift > 0 || d.open > 0 ? "hm-warn" : "hm-ok");
+    return `<div class="hm-cell ${{cls}}" data-dom="${{esc(dom)}}">
+      <div class="hm-name">${{esc(dom)}}</div>
+      <div class="hm-meta">${{d.pass}}/${{sc}} (${{pct}}%) · ${{d.open}} open · ${{d.drift}} drift</div>
+    </div>`;
+  }}).join("");
+  const rows = entries.map(([dom, d]) => {{
+    const sc = d.pass + d.open;
+    const pct = sc ? `${{Math.round(d.pass / sc * 100)}}%` : "N/A";
+    return `<tr><td class="num"><b>${{esc(dom)}}</b></td><td class="num">${{esc(d.total)}}</td><td class="num" style="color:var(--ok)">${{esc(d.pass)}}</td><td class="num" style="color:var(--err)">${{esc(d.open)}}</td><td class="num" style="color:var(--warn)">${{esc(d.drift)}}</td><td class="num">${{esc(d.waived)}}</td><td class="num">${{pct}}</td></tr>`;
+  }}).join("");
+  $("v-architect").innerHTML = `
+    <div class="card"><div class="card-h">Domain Risk Heatmap (Click to Drill Down)</div><div class="card-b"><div class="hm-grid">${{cells}}</div></div></div>
+    <div class="card"><div class="card-h">Domain Coverage Matrix</div><div class="card-b">
+      <table><thead><tr><th>Domain</th><th>Total</th><th>Pass</th><th>Open</th><th>Drift</th><th>Waived</th><th>% Pass</th></tr></thead><tbody>${{rows}}</tbody></table>
+    </div></div>`;
+}}
+
+function renderSysAdmin() {{
+  const rank = f => f.cat === "CAT I" ? 0 : (DRIFT.has(f.status) ? 1 : (f.cat === "CAT II" ? 2 : 3));
+  const sorted = [...actionItems].sort((a,b) => rank(a) - rank(b));
+  const rows = sorted.map(f => `<tr>
+    <td class="num"><b>${{esc(f.stig_id)}}</b><br/><span style="color:var(--muted)">${{esc(f.cat)}}</span></td>
+    <td>${{badge(f.status)}}</td>
+    <td><b>${{esc(f.title)}}</b><br/><span class="sub">${{esc(f.evidence)}}</span></td>
+    <td><pre class="cmd">${{esc(f.remediation || "See STIG fix text")}}</pre><button class="copy-btn no-print" data-cmd="${{esc(f.remediation || "")}}">Copy Fix</button></td>
+  </tr>`).join("");
+  $("v-sysadmin").innerHTML = `
+    <div class="card"><div class="card-h"><span>Prioritized Remediation Queue (CAT I → Drift → CAT II → CAT III)</span><span class="num">${{sorted.length}} items</span></div>
+    <div class="card-b">
+      <table><thead><tr><th>Control</th><th>Status</th><th>Finding &amp; Live Evidence</th><th>Remediation</th></tr></thead><tbody>${{rows || '<tr><td colspan="4" style="color:var(--ok)">No open remediation items.</td></tr>'}}</tbody></table>
+    </div></div>`;
+}}
+
+document.addEventListener("click", ev => {{
+  const tab = ev.target.closest(".tab");
+  if (tab) {{ switchTab(tab.dataset.v); return; }}
+  const cbtn = ev.target.closest(".copy-btn");
+  if (cbtn) {{ ev.stopPropagation(); copyText(cbtn.dataset.cmd || "", cbtn); return; }}
+  const jseg = ev.target.closest("[data-jump-cat]");
+  if (jseg && window._issoFilter) {{ window._issoFilter(jseg.dataset.jumpCat, jseg.dataset.jumpSt); return; }}
+  const hcell = ev.target.closest(".hm-cell");
+  if (hcell && window._issoDomain) {{ window._issoDomain(hcell.dataset.dom); return; }}
+  const drow = ev.target.closest("tr.data-row");
+  if (drow) {{ const drw = $("drw-" + drow.dataset.drw); if (drw) drw.classList.toggle("open"); }}
+}});
+
+window.addEventListener("keydown", ev => {{
+  if (["INPUT","SELECT","TEXTAREA"].includes((document.activeElement?.tagName || ""))) {{
+    if (ev.key === "Escape") document.activeElement.blur();
+    return;
+  }}
+  const map = {{"1":"sponsor","2":"issm","3":"isso","4":"architect","5":"sysadmin"}};
+  if (map[ev.key]) switchTab(map[ev.key]);
+  else if (ev.key === "/") {{ ev.preventDefault(); switchTab("isso"); $("issoQ")?.focus(); }}
+}});
+
+renderSponsor(); renderISSM(); renderISSO(); renderArchitect(); renderSysAdmin();
+</script>
+</body>
+</html>
+"""
+    Path(path).write_text(page, encoding="utf-8")

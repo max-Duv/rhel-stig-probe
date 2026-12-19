@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Benchmark xmlns="http://checklists.nist.gov/xccdf/1.2" id="xccdf_org.ssgproject.content_benchmark_RHEL-8">
+  <Group id="xccdf_org.ssgproject.content_group_ssh">
+    <Rule id="xccdf_org.ssgproject.content_rule_sshd_disable_root_login" severity="high">
+      <title>Disable SSH Root Login</title>
+      <ident system="https://public.cyber.mil/stigs">RHEL-08-010550</ident>
+      <ident system="https://public.cyber.mil/stigs">V-230296</ident>
+      <ident system="https://public.cyber.mil/cci">CCI-000770</ident>
+      <fixtext>Configure PermitRootLogin no in /etc/ssh/sshd_config and reload sshd.</fixtext>
+    </Rule>
+    <Rule id="xccdf_org.ssgproject.content_rule_sshd_disable_x11_forwarding" severity="medium">
+      <title>Disable SSH X11 Forwarding</title>
+      <ident system="https://public.cyber.mil/stigs">RHEL-08-010540</ident>
+      <ident system="https://public.cyber.mil/stigs">V-230295</ident>
+      <ident system="https://public.cyber.mil/cci">CCI-000366</ident>
+      <fixtext>Configure X11Forwarding no in /etc/ssh/sshd_config and reload sshd.</fixtext>
+    </Rule>
+  </Group>
+  <Group id="xccdf_org.ssgproject.content_group_fips">
+    <Rule id="xccdf_org.ssgproject.content_rule_enable_fips_mode" severity="high">
+      <title>Enable FIPS Mode on RHEL 8</title>
+      <ident system="https://public.cyber.mil/stigs">RHEL-08-010020</ident>
+      <ident system="https://public.cyber.mil/stigs">V-230222</ident>
+      <ident system="https://public.cyber.mil/cci">CCI-000803</ident>
+      <fixtext>Run fips-mode-setup --enable and reboot the system.</fixtext>
+    </Rule>
+  </Group>
+  <Group id="xccdf_org.ssgproject.content_group_audit">
+    <Rule id="xccdf_org.ssgproject.content_rule_auditd_immutable" severity="medium">
+      <title>Make auditd Configuration Immutable</title>
+      <ident system="https://public.cyber.mil/stigs">RHEL-08-030122</ident>
+      <ident system="https://public.cyber.mil/stigs">V-230392</ident>
+      <ident system="https://public.cyber.mil/cci">CCI-000171</ident>
+      <fixtext>Add -e 2 to /etc/audit/rules.d/99-finalize.rules and run augenrules --load.</fixtext>
+    </Rule>
+  </Group>
+  <Group id="xccdf_org.ssgproject.content_group_time">
+    <Rule id="xccdf_org.ssgproject.content_rule_chronyd_sync" severity="low">
+      <title>Ensure chronyd Time Synchronization</title>
+      <ident system="https://public.cyber.mil/stigs">RHEL-08-030740</ident>
+      <ident system="https://public.cyber.mil/stigs">V-230484</ident>
+      <ident system="https://public.cyber.mil/cci">CCI-001891</ident>
+      <fixtext>Enable chronyd and configure authoritative NTP/NTS servers.</fixtext>
+    </Rule>
+  </Group>
+  <TestResult id="xccdf_org.open-scap_testresult_stig">
+    <rule-result idref="xccdf_org.ssgproject.content_rule_sshd_disable_root_login">
+      <result>pass</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_sshd_disable_x11_forwarding">
+      <result>fail</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_enable_fips_mode">
+      <result>fail</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_auditd_immutable">
+      <result>notchecked</result>
+    </rule-result>
+    <rule-result idref="xccdf_org.ssgproject.content_rule_chronyd_sync">
+      <result>pass</result>
+    </rule-result>
+  </TestResult>
+</Benchmark>

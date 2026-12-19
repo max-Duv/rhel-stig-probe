@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rhel-stig-probe"
+version = "0.1.0"
+description = "Air-gapped RHEL 8/9+ DISA STIG validator combining OpenSCAP/XCCDF with active runtime probes"
+requires-python = ">=3.8"
+readme = "README.md"
+dependencies = []
+
+[project.scripts]
+rhel-stig-probe = "rhel_stig_probe.cli:main"
