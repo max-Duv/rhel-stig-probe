@@ -77,13 +77,16 @@ def run_all_probes(
     ctx: ProbeContext,
     verbose: bool = False,
     workers: int = 1,
+    skip_domains: List[str] | None = None,
 ) -> List[ProbeResult]:
     results: List[ProbeResult] = []
+    skip = set(d.upper() for d in (skip_domains or []))
+    modules = [(n, fn) for n, fn in ALL_PROBE_MODULES if n not in skip]
 
     if workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {}
-            for name, fn in ALL_PROBE_MODULES:
+            for name, fn in modules:
                 if verbose:
                     _vlog(f"[PROBE] {name} ... queued")
                 futures[pool.submit(_run_one, name, fn, ctx, verbose)] = name
@@ -91,7 +94,7 @@ def run_all_probes(
                 probe_results = f.result()
                 results.extend(probe_results)
     else:
-        for name, fn in ALL_PROBE_MODULES:
+        for name, fn in modules:
             probe_results = _run_one(name, fn, ctx, verbose)
             results.extend(probe_results)
 

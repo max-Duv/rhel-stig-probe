@@ -297,6 +297,11 @@ def cmd_list_probes(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_dump_config(_: argparse.Namespace) -> int:
+    print(SAMPLE_CONFIG, end="")
+    return 0
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     prior = args.prior
     current = args.current
@@ -348,6 +353,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     lp = sub.add_parser("list-probes", help="List registered active runtime probe domains")
     lp.set_defaults(func=cmd_list_probes)
+
+    dc = sub.add_parser("dump-config", help="Print a sample INI config file to stdout")
+    dc.set_defaults(func=cmd_dump_config)
 
     cp = sub.add_parser("compare", help="Diff two scan JSON files for regressions and drift")
     cp.add_argument("prior", help="Path to PRIOR scan JSON (the baseline)")
