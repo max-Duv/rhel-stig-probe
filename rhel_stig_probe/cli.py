@@ -12,6 +12,7 @@ from . import __version__
 from .bundle import create_evidence_bundle, verify_evidence_bundle
 from .classify import classify_all, summarize_findings
 from .compare import compare_scans
+from .config import SAMPLE_CONFIG, apply_config_defaults, find_config, load_config
 from .exceptions import load_exceptions
 from .os_detect import detect_host, read_boot_id
 from .probes.common import ProbeContext
@@ -24,6 +25,7 @@ from .reporters.oscal import write_oscal_ar
 from .reporters.oscal_poam import write_oscal_poam
 from .reporters.remediate import write_remediation_ansible, write_remediation_sh
 from .reporters.sarif import write_sarif
+from .nist_map import nist_summary
 from .scap_parser import default_ssg_datastream, parse_xccdf_results, run_oscap_scan
 
 OPEN_STATES = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
@@ -151,7 +153,15 @@ def _write_all_outputs(
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
+    cfg_path = find_config(getattr(args, "config", None))
+    if cfg_path:
+        config = load_config(cfg_path)
+        apply_config_defaults(args, config)
+
     verbose = getattr(args, "verbose", False)
+
+    if cfg_path:
+        _vlog(f"[CONFIG] Loaded {cfg_path}", verbose)
 
     if not args.stem or Path(args.stem).name != args.stem or args.stem in (".", ".."):
         print(f"ERROR: Invalid --stem '{args.stem}' (must be a plain filename without path separators).", file=sys.stderr)
@@ -196,13 +206,16 @@ def cmd_scan(args: argparse.Namespace) -> int:
 
     ctx = ProbeContext(host=host, allow_intrusive=args.allow_intrusive)
     workers = getattr(args, "parallel", 1) or 1
+    skip_domains = getattr(args, "skip_domains", None) or []
     if args.skip_probes:
         probe_results = []
         _vlog("[PROBE] Skipped (--skip-probes)", verbose)
     else:
         _vlog(f"[PROBE] Running {len(ALL_PROBE_MODULES)} probe domains (workers={workers}) ...", verbose)
+        if skip_domains:
+            _vlog(f"[PROBE] Skipping domains: {', '.join(skip_domains)}", verbose)
         t0 = time.monotonic()
-        probe_results = run_all_probes(ctx, verbose=verbose, workers=workers)
+        probe_results = run_all_probes(ctx, verbose=verbose, workers=workers, skip_domains=skip_domains)
         _vlog(f"[PROBE] Done: {len(probe_results)} total checks [{time.monotonic() - t0:.2f}s]", verbose)
 
     findings = classify_all(scap_results, probe_results, exceptions)
@@ -227,6 +240,18 @@ def cmd_scan(args: argparse.Namespace) -> int:
             return 2
 
     paths = _write_all_outputs(doc, out_dir, args.stem, verbose=verbose)
+
+    if getattr(args, "nist_map", False):
+        nist_path = str(out_dir / f"{args.stem}_nist_map.json")
+        t0 = time.monotonic()
+        nist_data = nist_summary(doc["findings"])
+        Path(nist_path).write_text(
+            json.dumps({"nist_800_53_rev5_mapping": nist_data}, indent=2),
+            encoding="utf-8",
+        )
+        paths["nist"] = nist_path
+        _vlog(f"[OUTPUT] {Path(nist_path).name} [{time.monotonic() - t0:.2f}s]", verbose)
+
     print(f"Host: {host.hostname} ({host.pretty_name}) root={host.is_root}")
     print(f"Findings: {summary['total']} total | {summary['compliance_pct']}% compliance | Hardening Index: {summary['hardening_index']}/100 (Risk: {summary['risk_score']})")
     for kind, p in paths.items():
@@ -295,6 +320,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sc = sub.add_parser("scan", help="Run OpenSCAP/XCCDF ingestion + active runtime probes and generate reports")
+    sc.add_argument("--config", help="Path to INI config file (default: ./stig-probe.conf or /etc/stig-probe/stig-probe.conf)")
     sc.add_argument("--out-dir", default="./stig_out", help="Output directory (default: ./stig_out)")
     sc.add_argument("--stem", default="stig_report", help="Output filename stem (default: stig_report)")
     sc.add_argument("--xccdf-results", help="Parse an existing OpenSCAP/DISA XCCDF Results XML file")
@@ -312,6 +338,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Run N probe domains in parallel (default: 1 = sequential)")
     sc.add_argument("--strict", action="store_true",
                     help="Exit 1 on ANY open finding, not just CAT I")
+    sc.add_argument("--nist-map", action="store_true",
+                    help="Write a NIST 800-53 Rev 5 control family mapping JSON alongside other outputs")
     sc.set_defaults(func=cmd_scan)
 
     vb = sub.add_parser("verify-bundle", help="Verify SHA-256 integrity of a generated evidence bundle")
