@@ -1,59 +1,129 @@
-# `rhel_stig_probe`
+# `rhel-stig-probe`
 
 Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that combines **OpenSCAP / XCCDF** scan ingestion with **active runtime probes** to catch config-vs-runtime drift across **CAT I, CAT II, and CAT III** controls.
 
-## Features
-- **100% Python 3 standard library** — runs directly on air-gapped RHEL 8/9+ boxes with zero `pip install` requirements.
-- **Auto-detects RHEL 8 vs. 9+** via `/etc/os-release` and locates local `scap-security-guide` datastreams (or accepts any DISA STIG XCCDF XML/ZIP-extracted benchmark from Cyber.mil).
-- **Active Runtime Probes** (catches `CONFIG_PASS_RUNTIME_FAIL` & `RUNTIME_PASS_CONFIG_FAIL` drift):
-  - `SSH`: `sshd -T` effective config vs. `/etc/ssh/sshd_config(.d)`
-  - `KERNEL_SYSCTL`: live `sysctl -n` vs. `/etc/sysctl.d/*.conf`
-  - `AUDIT`: `auditctl -s` immutable flag (`-e 2`) & `systemctl` vs. `/etc/audit/rules.d/`
-  - `MOUNTS_FS`: `/proc/mounts` vs. `/etc/fstab` (+ opt-in `--allow-intrusive` safe ephemeral `noexec` test in `/tmp`, `/dev/shm`, `/var/tmp`)
-  - `CRYPTO_FIPS`: `fips-mode-setup --check` & `update-crypto-policies --show` vs. `/proc/sys/crypto/fips_enabled`
-  - `SELINUX_FW`: `getenforce` vs. `/etc/selinux/config`, `firewall-cmd --state` vs. `is-enabled`
-  - `AUTH_PAM`: `/etc/shadow` perms, `pwquality.conf`, `login.defs`
-  - `TIME_SYNC`: `chronyc tracking` / NTS vs. `/etc/chrony.conf`
-- **Waivers / Exceptions (`--exceptions`):** JSON waiver file with approver, reason, and automatic expiration check.
-- **Scan-to-Scan Diffing (`--compare`):** Highlights regressions, remediated controls, and new drift between runs.
-- **Outputs Generated Per Scan (11 artifacts):**
-  - `stig_report.json` & `stig_report.csv`
-  - **DISA STIG Viewer `.ckl` (v2 XML)** & **`.cklb` (v3 JSON)**
-  - **MITRE SAF / Heimdall `.ohdf.json`** (drop directly into Heimdall Lite/Server)
-  - **NIST OSCAL 1.1.2 Assessment Results `.oscal.json`** (for cATO / RMF pipelines)
-  - **NIST OSCAL 1.1.2 POA&M `_poam.oscal.json`** (Plan of Action & Milestones for open findings — feeds directly into cATO / RMF / FedRAMP workflows)
-  - **SARIF 2.1.0 `.sarif.json`** (GitHub Code Scanning / Azure DevOps / VS Code SARIF Viewer integration)
-  - **Remediation Artifacts:** `remediate_stig_report.sh` (dry-run by default) & `remediate_stig_report.yml` (tagged Ansible playbook skeleton skipping waived controls)
-  - **Offline Single-File HTML Report** (zero CDN calls) with **5 audience-switchable views**:
-    1. **Sponsor / Stakeholder** — overall rating, compliance %, CAT I open, drift count, changes since prior scan
-    2. **ISSM** — CAT I/II/III risk table + exceptions/waivers register
-    3. **ISSO** — searchable control-by-control evidence, V-IDs, CCIs, config/runtime states
-    4. **Security Architect** — systemic domain coverage breakdown
-    5. **Systems Administrator** — actionable open/drift remediation queue
+[![CI](https://github.com/max-Duv/rhel-stig-probe/actions/workflows/ci.yml/badge.svg)](https://github.com/max-Duv/rhel-stig-probe/actions/workflows/ci.yml)
 
-## Quick Start (RHEL 8 / 9+)
+## Features
+
+- **100% Python 3.8+ standard library** — runs on air-gapped RHEL 8/9+ with zero `pip install`.
+- **Auto-detects RHEL 8 vs. 9+** via `/etc/os-release` and locates local `scap-security-guide` datastreams (or accepts any DISA STIG XCCDF XML/ZIP benchmark from Cyber.mil).
+- **16 Active Runtime Probe Domains** (catches `CONFIG_PASS_RUNTIME_FAIL` & `RUNTIME_PASS_CONFIG_FAIL` drift):
+
+  | Domain | What It Checks | CAT |
+  |--------|---------------|-----|
+  | `SSH` | `sshd -T` effective config vs. `/etc/ssh/sshd_config(.d)` — 8 checks incl. Ciphers, MACs, KexAlgorithms, Match block analysis | I/II |
+  | `KERNEL_SYSCTL` | live `sysctl -n` vs. `/etc/sysctl.d/*.conf` | II |
+  | `AUDIT` | `auditctl -s` immutable flag (`-e 2`) & `systemctl` vs. `/etc/audit/rules.d/` | II |
+  | `MOUNTS_FS` | `/proc/mounts` vs. `/etc/fstab` (+ opt-in `--allow-intrusive` ephemeral `noexec` test) | II |
+  | `CRYPTO_FIPS` | `fips-mode-setup --check` & `update-crypto-policies --show` vs. `/proc/sys/crypto/fips_enabled` | I |
+  | `SELINUX_FW` | `getenforce` vs. `/etc/selinux/config`, `firewall-cmd --state` vs. `is-enabled` | II |
+  | `AUTH_PAM` | `/etc/shadow` perms (0640 on RHEL 9+), `pwquality.conf`, `login.defs` | I/II |
+  | `TIME_SYNC` | `chronyc tracking` / NTS vs. `/etc/chrony.conf` (maxpoll 10 compliant) | II |
+  | `SOFTWARE_PKGS` | INI-aware `dnf.conf` parsing, `gpgcheck`, repo config | II |
+  | `KERNEL_MODULES` | `/etc/modprobe.d/`, `/usr/lib/modprobe.d/`, `/run/modprobe.d/` blacklists | II |
+  | `GRUB_BOOT` | GRUB2 password protection + UEFI Secure Boot verification | I |
+  | `SUDO_CFG` | `timestamp_timeout`, `use_pty`, password policy | I |
+  | `DISK_ENCRYPT` | LUKS encryption via `lsblk` + `/etc/crypttab` | I |
+  | `SESSION_LOCK` | `TMOUT` + tmux lock-after-time | II |
+  | `AIDE_IDS` | AIDE install, DB freshness, cron scheduling | II |
+  | `USB_GUARD` | USBGuard service + default deny policy | II |
+
+- **Waivers / Exceptions (`--exceptions`):** JSON waiver file with approver, reason, automatic expiration, and RHEL-version-scoped V-ID matching.
+- **Scan-to-Scan Diffing (`--compare`):** Highlights regressions, remediated controls, and new drift between runs; keys by `stig_id` for cross-RHEL-version stability.
+- **Parallel Execution (`-j N`):** ThreadPoolExecutor-based parallel probe domains with thread-safe verbose logging.
+- **Structured Exit Codes:** 0 = all pass, 1 = CAT I open, 3 = CAT II/III only, 2 = error. `--strict` exits 1 on any open finding.
+- **XML Entity Expansion Protection:** defused XML parsing in SCAP ingestion.
+
+### Output Artifacts (11 per scan)
+
+| Output | File | Use |
+|--------|------|-----|
+| JSON | `stig_report.json` | Machine-readable findings + metadata |
+| CSV | `stig_report.csv` | Spreadsheet import |
+| CKL v2 | `stig_report.ckl` | DISA STIG Viewer (XML) |
+| CKLB v3 | `stig_report.cklb` | DISA STIG Viewer (JSON) |
+| OHDF | `stig_report.ohdf.json` | MITRE SAF / Heimdall Lite/Server |
+| OSCAL AR | `stig_report.oscal.json` | NIST OSCAL 1.1.2 Assessment Results (cATO / RMF) |
+| OSCAL POA&M | `stig_report_poam.oscal.json` | NIST OSCAL 1.1.2 Plan of Action & Milestones |
+| SARIF | `stig_report.sarif.json` | GitHub Code Scanning / Azure DevOps / VS Code |
+| Shell | `remediate_stig_report.sh` | Dry-run remediation script |
+| Ansible | `remediate_stig_report.yml` | Tagged playbook skeleton (skips waived) |
+| HTML | `stig_report.html` | Offline single-file report with 5 audience views |
+
+**HTML Report Views:**
+1. **Sponsor / Stakeholder** — compliance %, CAT I open, drift count, prior-scan delta
+2. **ISSM** — CAT I/II/III risk table + waivers register
+3. **ISSO** — searchable control evidence, V-IDs, CCIs, config/runtime states
+4. **Security Architect** — domain coverage breakdown
+5. **Systems Administrator** — actionable remediation queue
+
+## Quick Start
 
 ```bash
-# Install OpenSCAP + SSG content if available from local repo/Artifactory
+# Install OpenSCAP + SSG content if available
 sudo dnf install -y openscap-scanner scap-security-guide
 
-# Run OpenSCAP + active runtime probes (read-only)
-sudo python3 -m rhel_stig_probe scan --run-oscap --out-dir ./stig_out
+# Run probes + OpenSCAP (read-only by default)
+sudo python3 -m rhel_stig_probe scan --run-oscap --out-dir ./stig_out -v
 
-# Include safe ephemeral intrusive probes + waivers + comparison to prior scan
+# Full scan with parallel probes, waivers, and prior-scan comparison
 sudo python3 -m rhel_stig_probe scan --run-oscap --allow-intrusive \
-  --exceptions examples/exceptions.example.json \
+  --exceptions exceptions.json \
   --compare ./prior_out/stig_report.json \
-  --out-dir ./stig_out
+  --out-dir ./stig_out -j4 -v
 
-# Or parse an existing DISA / OpenSCAP XCCDF results XML offline
+# Parse existing XCCDF results offline
 python3 -m rhel_stig_probe scan \
-  --xccdf-results examples/sample_oscap_results.xml \
-  --exceptions examples/exceptions.example.json \
+  --xccdf-results results.xml \
   --out-dir ./demo_out
+
+# Compare two scans
+python3 -m rhel_stig_probe compare prior.json current.json
+
+# List registered probe domains
+python3 -m rhel_stig_probe list-probes
+
+# Verify evidence bundle integrity
+python3 -m rhel_stig_probe verify-bundle stig_out/stig_report_evidence.tar.gz
 ```
 
-## Run Tests
+## Development
+
 ```bash
+# Run the test suite (stdlib only, no pytest needed)
 python3 -m unittest discover -s tests -v
+
+# CI runs Python 3.8–3.12 on every push/PR
 ```
+
+## Project Structure
+
+```
+rhel_stig_probe/
+├── cli.py              # CLI orchestration, argument parsing
+├── models.py           # HostInfo, ScapRuleResult, ProbeResult dataclasses
+├── classify.py         # State classification, waiver application, summarization
+├── compare.py          # Scan-to-scan diffing
+├── os_detect.py        # /etc/os-release parser, RHEL version detection
+├── scap_parser.py      # XCCDF XML parser (defused), OpenSCAP invocation
+├── bundle.py           # Evidence bundle creation/verification (tar.gz + SHA-256)
+├── exceptions.py       # Waiver/exception JSON loader
+├── probes/
+│   ├── registry.py     # Probe domain registry + parallel executor
+│   ├── common.py       # ProbeContext, run_cmd(), read_text()
+│   └── *.py            # 16 probe domain modules
+└── reporters/
+    ├── json_csv.py     # JSON + CSV output
+    ├── ckl.py          # CKL v2 (XML) + CKLB v3 (JSON)
+    ├── ohdf.py         # MITRE Heimdall OHDF
+    ├── oscal.py        # NIST OSCAL 1.1.2 Assessment Results
+    ├── oscal_poam.py   # NIST OSCAL 1.1.2 POA&M
+    ├── sarif.py        # SARIF 2.1.0
+    ├── remediate.py    # Shell + Ansible remediation
+    └── html_report.py  # Offline single-file HTML report
+```
+
+## License
+
+MIT
