@@ -32,8 +32,15 @@ from .nist_map import nist_summary
 from .remote import RemoteHost, remote_scan_multi
 from .plugins import run_plugin_probes
 from .scap_parser import default_ssg_datastream, parse_xccdf_results, run_oscap_scan
+from .shell_completions import BASH_COMPLETION, ZSH_COMPLETION
+from .show import format_show, format_summary_json, format_summary_line, load_scan
 
 OPEN_STATES = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
+
+ALL_FORMATS = frozenset({
+    "json", "csv", "ckl", "cklb", "ohdf", "oscal", "poam",
+    "sarif", "xccdf", "sh", "yml", "html", "jsonl", "cef", "syslog",
+})
 
 
 def _vlog(msg: str, verbose: bool) -> None:
@@ -116,10 +123,11 @@ def _write_all_outputs(
     out_dir: Path,
     stem: str = "stig_report",
     verbose: bool = False,
+    formats: "frozenset[str] | None" = None,
 ) -> Dict[str, str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     n = len(doc.get("findings", []))
-    paths = {
+    all_paths = {
         "json": str(out_dir / f"{stem}.json"),
         "csv": str(out_dir / f"{stem}.csv"),
         "ckl": str(out_dir / f"{stem}.ckl"),
@@ -136,6 +144,10 @@ def _write_all_outputs(
         "syslog": str(out_dir / f"{stem}.syslog"),
         "xccdf": str(out_dir / f"{stem}_xccdf_results.xml"),
     }
+
+    want = formats if formats is not None else ALL_FORMATS
+    paths = {k: v for k, v in all_paths.items() if k in want}
+
     writers = [
         ("json", write_json_report),
         ("csv", write_csv_report),
@@ -151,19 +163,24 @@ def _write_all_outputs(
         ("syslog", write_syslog),
     ]
     for key, fn in writers:
+        if key not in want:
+            continue
         t0 = time.monotonic()
         fn(doc, paths[key])
         elapsed = time.monotonic() - t0
         _vlog(f"[OUTPUT] {Path(paths[key]).name} ({n} findings) [{elapsed:.2f}s]", verbose)
-    t0 = time.monotonic()
-    write_oscal_poam(doc.get("findings", []), doc, Path(paths["poam"]))
-    _vlog(f"[OUTPUT] {Path(paths['poam']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
-    t0 = time.monotonic()
-    write_sarif(doc.get("findings", []), doc, Path(paths["sarif"]))
-    _vlog(f"[OUTPUT] {Path(paths['sarif']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
-    t0 = time.monotonic()
-    write_xccdf_results(doc, paths["xccdf"])
-    _vlog(f"[OUTPUT] {Path(paths['xccdf']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
+    if "poam" in want:
+        t0 = time.monotonic()
+        write_oscal_poam(doc.get("findings", []), doc, Path(paths["poam"]))
+        _vlog(f"[OUTPUT] {Path(paths['poam']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
+    if "sarif" in want:
+        t0 = time.monotonic()
+        write_sarif(doc.get("findings", []), doc, Path(paths["sarif"]))
+        _vlog(f"[OUTPUT] {Path(paths['sarif']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
+    if "xccdf" in want:
+        t0 = time.monotonic()
+        write_xccdf_results(doc, paths["xccdf"])
+        _vlog(f"[OUTPUT] {Path(paths['xccdf']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
     return paths
 
 
@@ -263,7 +280,17 @@ def cmd_scan(args: argparse.Namespace) -> int:
             print(f"ERROR: {ex}", file=sys.stderr)
             return 2
 
-    paths = _write_all_outputs(doc, out_dir, args.stem, verbose=verbose)
+    formats = None
+    if getattr(args, "formats", None):
+        raw = {f.strip().lower() for f in args.formats.split(",")}
+        if "all" not in raw:
+            unknown = raw - ALL_FORMATS
+            if unknown:
+                print(f"ERROR: Unknown format(s): {', '.join(sorted(unknown))}. Available: {', '.join(sorted(ALL_FORMATS))}", file=sys.stderr)
+                return 2
+            formats = frozenset(raw)
+
+    paths = _write_all_outputs(doc, out_dir, args.stem, verbose=verbose, formats=formats)
 
     if getattr(args, "nist_map", False):
         nist_path = str(out_dir / f"{args.stem}_nist_map.json")
@@ -409,6 +436,50 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_show(args: argparse.Namespace) -> int:
+    try:
+        doc = load_scan(args.scan)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
+        print(f"ERROR: {ex}", file=sys.stderr)
+        return 2
+    output = format_show(
+        doc,
+        cat_filter=getattr(args, "cat", None),
+        status_filter=getattr(args, "status", None),
+        no_color=getattr(args, "no_color", False),
+    )
+    print(output)
+    return 0
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    docs = []
+    for path in args.scans:
+        try:
+            docs.append(load_scan(path))
+        except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
+            print(f"ERROR: {ex}", file=sys.stderr)
+            return 2
+    if getattr(args, "json_out", False):
+        print(format_summary_json(docs))
+    else:
+        for doc in docs:
+            print(format_summary_line(doc))
+    return 0
+
+
+def cmd_completions(args: argparse.Namespace) -> int:
+    shell = args.shell.lower()
+    if shell == "bash":
+        print(BASH_COMPLETION.strip())
+    elif shell == "zsh":
+        print(ZSH_COMPLETION.strip())
+    else:
+        print(f"ERROR: Unknown shell '{shell}'. Use 'bash' or 'zsh'.", file=sys.stderr)
+        return 2
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rhel-stig-probe", description="Air-gapped RHEL 8/9+ STIG validator with active runtime probing")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -436,6 +507,9 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--nist-map", action="store_true",
                     help="Write a NIST 800-53 Rev 5 control family mapping JSON alongside other outputs")
     sc.add_argument("--plugin-dir", help="Directory containing custom probe plugins (*.py)")
+    sc.add_argument("--formats",
+                    help="Comma-separated output formats (default: all). "
+                         "Available: json,csv,ckl,cklb,ohdf,oscal,poam,sarif,xccdf,sh,yml,html,jsonl,cef,syslog,all")
     sc.set_defaults(func=cmd_scan)
 
     vb = sub.add_parser("verify-bundle", help="Verify SHA-256 integrity of a generated evidence bundle")
@@ -472,6 +546,24 @@ def build_parser() -> argparse.ArgumentParser:
     cp.add_argument("--swap", action="store_true",
                     help="Swap prior/current arguments (if you passed them in the wrong order)")
     cp.set_defaults(func=cmd_compare)
+
+    sh = sub.add_parser("show", help="Pretty-print a scan JSON report in the terminal")
+    sh.add_argument("scan", help="Path to scan JSON file")
+    sh.add_argument("--cat", help="Filter by severity: I, II, III (comma-separated)")
+    sh.add_argument("--status", help="Filter by status: open, drift, pass, waived, na (comma-separated)")
+    sh.add_argument("--no-color", action="store_true", help="Disable ANSI color output")
+    sh.set_defaults(func=cmd_show)
+
+    sm = sub.add_parser("summary", help="One-line compliance summary per scan (for scripting)")
+    sm.add_argument("scans", nargs="+", help="Paths to scan JSON files")
+    sm.add_argument("--json", dest="json_out", action="store_true",
+                    help="Output as JSON instead of plain text")
+    sm.set_defaults(func=cmd_summary)
+
+    co = sub.add_parser("completions", help="Output shell completion script for bash or zsh")
+    co.add_argument("shell", choices=["bash", "zsh"], help="Shell type (bash or zsh)")
+    co.set_defaults(func=cmd_completions)
+
     return p
 
 
