@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.0] - 2026-12-21
+
+### Added
+- **Selective output formats** (`--formats json,csv,sarif`) — generate only the outputs you need instead of all 15
+- **`show` subcommand** — pretty-print a scan JSON in the terminal with Unicode table, ANSI colors, severity/status filters
+- **`summary` subcommand** — one-line compliance summary per host for scripting; supports `--json` output
+- **`completions` subcommand** — emit bash/zsh completion scripts for air-gapped installs
+- **Shell completion scripts** in `completions/` directory (bash + zsh)
+- **261 unit tests** (up from 232)
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

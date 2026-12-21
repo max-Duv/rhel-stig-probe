@@ -8,7 +8,7 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 
 - **100% Python 3.8+ standard library** — runs on air-gapped RHEL 8/9+ with zero `pip install`.
 - **Auto-detects RHEL 8 vs. 9+** via `/etc/os-release` and locates local `scap-security-guide` datastreams (or accepts any DISA STIG XCCDF XML/ZIP benchmark from Cyber.mil).
-- **16 Active Runtime Probe Domains** (catches `CONFIG_PASS_RUNTIME_FAIL` & `RUNTIME_PASS_CONFIG_FAIL` drift):
+- **17 Active Runtime Probe Domains** (catches `CONFIG_PASS_RUNTIME_FAIL` & `RUNTIME_PASS_CONFIG_FAIL` drift):
 
   | Domain | What It Checks | CAT |
   |--------|---------------|-----|
@@ -38,6 +38,10 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 - **Fleet Aggregation (`aggregate`):** Merge multiple scan JSONs into fleet-level compliance reports with systemic/outlier finding classification.
 - **Remote Scanning (`remote-scan`):** Scan remote hosts over SSH with a self-contained probe collector — no installation required on target hosts.
 - **Plugin Architecture (`--plugin-dir`):** Load custom probe modules from a directory; validated metadata, error isolation.
+- **Selective Output (`--formats`):** Generate only the output formats you need (e.g., `--formats json,sarif`) instead of all 15.
+- **Terminal Report (`show`):** Pretty-print scan results with Unicode tables, ANSI color, severity/status filters.
+- **Scripting Summary (`summary`):** One-line compliance status per host; `--json` for pipeline integration.
+- **Shell Completions (`completions`):** Bash/zsh tab-completion scripts, embeddable via `eval "$(rhel-stig-probe completions bash)"`.
 - **XML Entity Expansion Protection:** defused XML parsing in SCAP ingestion.
 
 ### Output Artifacts (15 per scan)
@@ -113,6 +117,20 @@ python3 -m rhel_stig_probe scan --config stig-probe.conf
 
 # Load custom probe plugins
 python3 -m rhel_stig_probe scan --plugin-dir ./my_probes --out-dir ./stig_out
+
+# Generate only JSON + SARIF (skip the other 13 formats)
+python3 -m rhel_stig_probe scan --run-oscap --formats json,sarif --out-dir ./stig_out
+
+# Pretty-print a scan report in the terminal
+python3 -m rhel_stig_probe show stig_out/stig_report.json
+python3 -m rhel_stig_probe show stig_out/stig_report.json --cat I --no-color
+
+# One-liner compliance summary (great for scripts)
+python3 -m rhel_stig_probe summary stig_out/*.json
+python3 -m rhel_stig_probe summary stig_out/stig_report.json --json
+
+# Enable shell tab-completion
+eval "$(python3 -m rhel_stig_probe completions bash)"
 ```
 
 ## Development
@@ -128,7 +146,7 @@ python3 -m unittest discover -s tests -v
 
 ```
 rhel_stig_probe/
-├── cli.py              # CLI orchestration, argument parsing
+├── cli.py              # CLI orchestration, 10 subcommands
 ├── models.py           # HostInfo, ScapRuleResult, ProbeResult dataclasses
 ├── classify.py         # State classification, waiver application, summarization
 ├── compare.py          # Scan-to-scan diffing
@@ -137,6 +155,8 @@ rhel_stig_probe/
 ├── remote.py           # SSH-based remote host scanning
 ├── plugins.py          # Custom probe plugin loader
 ├── nist_map.py         # CCI → NIST 800-53 Rev 5 control mapping
+├── show.py             # Terminal report display (show + summary)
+├── shell_completions.py # Embedded bash/zsh completion scripts
 ├── os_detect.py        # /etc/os-release parser, RHEL version detection
 ├── scap_parser.py      # XCCDF XML parser (defused), OpenSCAP invocation
 ├── bundle.py           # Evidence bundle creation/verification (tar.gz + SHA-256)
@@ -144,7 +164,7 @@ rhel_stig_probe/
 ├── probes/
 │   ├── registry.py     # Probe domain registry + parallel executor
 │   ├── common.py       # ProbeContext, run_cmd(), read_text()
-│   └── *.py            # 16 probe domain modules
+│   └── *.py            # 17 probe domain modules
 └── reporters/
     ├── json_csv.py     # JSON + CSV output
     ├── ckl.py          # CKL v2 (XML) + CKLB v3 (JSON)
