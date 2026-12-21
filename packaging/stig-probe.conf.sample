@@ -1,0 +1,34 @@
+# rhel-stig-probe configuration file
+# Place at ./stig-probe.conf or /etc/stig-probe/stig-probe.conf
+# CLI arguments take precedence over values set here.
+
+[scan]
+# out_dir = ./stig_out
+# stem = stig_report
+# xccdf_results =
+# benchmark =
+# profile = xccdf_org.ssgproject.content_profile_stig
+# allow_intrusive = false
+# skip_probes = false
+# bundle = false
+# sign_key =
+# verbose = false
+# parallel = 1
+# strict = false
+
+[output]
+# Comma-separated list of output formats (all enabled by default):
+#   json, csv, ckl, cklb, ohdf, oscal, poam, sarif, xccdf,
+#   sh, yml, html, jsonl, cef, syslog
+# formats = json,csv,ckl,cklb,ohdf,oscal,poam,sarif,xccdf,sh,yml,html,jsonl,cef,syslog
+
+[probes]
+# Comma-separated list of probe domain names to skip:
+#   SSH, KERNEL_SYSCTL, KERNEL_MODULES, AUDIT, MOUNTS_FS, CRYPTO_FIPS,
+#   SELINUX_FW, AUTH_PAM, PACKAGES, TIME_SYNC, GRUB_BOOT, SUDO,
+#   DISK_ENCRYPT, SESSION_LOCK, AIDE_IDS, USB_GUARD, PKI_CERTS
+# skip_domains =
+# plugin_dir =
+
+[exceptions]
+# path = /path/to/exceptions.json

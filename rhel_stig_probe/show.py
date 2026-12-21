@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, TextIO
 
+from .stig_titles import get_stig_title
+
 
 OPEN_STATES = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
 DRIFT_STATES = {"CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL"}
@@ -189,7 +191,7 @@ def format_show(
             lines.append(f"  {cat_color}{cat}:{c.RESET}")
             for f in by_cat_grouped[cat]:
                 stig = f.get("stig_id", f.get("id", "?"))
-                title = f.get("title", "")
+                title = f.get("title") or get_stig_title(stig)
                 domain = f.get("domain", "")
                 mark = f"{cat_color}✗{c.RESET}"
                 lines.append(f"    {mark} {stig:<18s} {title:<42s} [{domain}]")
@@ -201,7 +203,7 @@ def format_show(
             lines.append(f"{c.BOLD}Drift Detected ({len(drift_findings)}):{c.RESET}")
             for f in drift_findings:
                 stig = f.get("stig_id", f.get("id", "?"))
-                title = f.get("title", "")
+                title = f.get("title") or get_stig_title(stig)
                 domain = f.get("domain", "")
                 status = f.get("status", "")
                 if status == "CONFIG_PASS_RUNTIME_FAIL":

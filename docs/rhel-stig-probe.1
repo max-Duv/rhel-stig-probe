@@ -1,0 +1,476 @@
+.\" Man page for rhel-stig-probe
+.\" Generated 2026-12-21
+.TH RHEL\-STIG\-PROBE 1 "2026-12-21" "v1.2.0" "RHEL STIG Probe Manual"
+.
+.SH NAME
+rhel\-stig\-probe \- air-gapped RHEL 8/9+ DISA STIG validator with active runtime probing
+.
+.SH SYNOPSIS
+.B rhel\-stig\-probe
+.RI [ \-\-version ]
+.I command
+.RI [ options ]
+.
+.SH DESCRIPTION
+.B rhel\-stig\-probe
+is a zero-dependency Python 3.8+ tool that validates RHEL 8/9+ systems
+against DISA STIG requirements by combining OpenSCAP/XCCDF scan ingestion
+with active runtime probes.
+It detects configuration-vs-runtime drift across CAT\ I, CAT\ II, and
+CAT\ III controls, producing 15 output formats in a single pass.
+.PP
+The tool is designed for air-gapped environments: it requires only the
+Python standard library and no network access.
+All NIST 800-series mappings (800-53 Rev\ 5, 800-53B baselines, 800-171
+Rev\ 2, and 17 cross-referenced publications) are embedded.
+.
+.SH COMMANDS
+.
+.SS scan
+Run OpenSCAP/XCCDF ingestion and active runtime probes, then generate
+all requested output formats.
+.TP
+.BI \-\-config " path"
+Path to INI config file.
+Default search: \fI./stig\-probe.conf\fR, then \fI/etc/stig\-probe/stig\-probe.conf\fR.
+.TP
+.BI \-\-out\-dir " dir"
+Output directory.
+Default: \fI./stig_out\fR.
+.TP
+.BI \-\-stem " name"
+Output filename stem.
+Default: \fIstig_report\fR.
+.TP
+.BI \-\-xccdf\-results " file"
+Parse an existing XCCDF Results XML instead of running oscap.
+.TP
+.B \-\-run\-oscap
+Invoke the local \fBoscap\fR(8) binary against the RHEL SSG datastream
+or the benchmark specified by \fB\-\-benchmark\fR.
+.TP
+.BI \-\-benchmark " file"
+Path to a SCAP/XCCDF benchmark XML.
+Auto-detects the RHEL\ 8 or RHEL\ 9 SSG datastream if omitted.
+.TP
+.BI \-\-profile " id"
+XCCDF profile ID.
+Default: \fIxccdf_org.ssgproject.content_profile_stig\fR.
+.TP
+.BI \-\-exceptions " file"
+Path to a JSON exceptions/waivers file.
+Active waivers override findings; expired waivers trigger warnings.
+.TP
+.BI \-\-compare " file"
+Path to a prior scan JSON.
+Produces regressions, remediated, new-drift, and unchanged-open deltas.
+.TP
+.B \-\-allow\-intrusive
+Enable safe ephemeral probes (e.g., \fI/tmp\fR noexec mount test).
+.TP
+.B \-\-skip\-probes
+Skip live host probes entirely (parse XCCDF only).
+.TP
+.B \-\-bundle
+Package all output artifacts into a SHA-256 manifest \fI.tar.gz\fR bundle.
+.TP
+.BI \-\-sign\-key " keyid"
+GPG key ID for detached-signing the evidence bundle.
+Requires \fB\-\-bundle\fR.
+.TP
+.BR \-v ", " \-\-verbose
+Print detailed progress and timing to stderr.
+.TP
+.BI \-j " N" "\fR, \fP" \-\-parallel " N"
+Run \fIN\fR probe domains in parallel using threads.
+Default: 1 (sequential).
+.TP
+.B \-\-strict
+Exit 1 on \fIany\fR open finding, not just CAT\ I.
+.TP
+.B \-\-nist\-map
+Write a NIST 800-series mapping JSON alongside other outputs.
+Includes 800-53 Rev\ 5 family summary, 800-53B baselines, 800-171
+requirements, and 800-series cross-references.
+.TP
+.BI \-\-plugin\-dir " dir"
+Directory containing custom probe plugin modules (\fI*.py\fR).
+.TP
+.BI \-\-formats " list"
+Comma-separated list of output formats to generate.
+Default: all.
+See \fBOUTPUT FORMATS\fR below.
+Use \fBall\fR to explicitly request every format.
+.TP
+.B \-\-dry\-run
+Show what probes, formats, and settings would be used without
+executing anything.
+.
+.SS compare
+Diff two scan JSON files for regressions, remediations, and drift changes.
+.TP
+.I prior
+Path to the baseline (older) scan JSON.
+.TP
+.I current
+Path to the new scan JSON.
+.TP
+.B \-\-swap
+Swap prior and current arguments if passed in the wrong order.
+.
+.SS aggregate
+Merge multiple scan JSONs into a fleet-level compliance summary with
+systemic/outlier finding classification.
+.TP
+.I scans ...
+One or more paths to scan JSON files (supports shell glob expansion).
+.TP
+.BI \-\-out\-dir " dir"
+Output directory.
+Default: \fI./fleet_out\fR.
+.TP
+.BI \-\-stem " name"
+Output filename stem.
+Default: \fIfleet_summary\fR.
+.
+.SS remote\-scan
+Scan remote hosts over SSH using a self-contained probe collector.
+No installation is required on target hosts.
+.TP
+.I targets ...
+One or more \fIuser@host\fR or \fIuser@host:port\fR specs.
+.TP
+.BI \-\-ssh\-key " file"
+Path to SSH private key.
+.TP
+.BI \-\-ssh\-port " port"
+SSH port.
+Default: 22.
+.TP
+.BI \-\-ssh\-opts " string"
+Extra SSH options as a space-separated string.
+.TP
+.BI \-\-out\-dir " dir"
+Output directory.
+Default: \fI./remote_out\fR.
+.TP
+.BI \-\-timeout " seconds"
+Per-host timeout.
+Default: 300.
+.TP
+.BI \-j " N" "\fR, \fP" \-\-parallel " N"
+Scan \fIN\fR hosts in parallel.
+Default: 1.
+.TP
+.BR \-v ", " \-\-verbose
+Print progress to stderr.
+.
+.SS list\-probes
+List all registered active runtime probe domains with their names and
+descriptions.
+Takes no arguments.
+.
+.SS verify\-bundle
+Verify the SHA-256 integrity of a generated evidence bundle.
+.TP
+.I bundle
+Path to a \fI*_evidence.tar.gz\fR bundle file.
+.
+.SS dump\-config
+Print a sample INI configuration file to stdout.
+Redirect to a file to create a starting config:
+.RS
+.nf
+rhel\-stig\-probe dump\-config > stig\-probe.conf
+.fi
+.RE
+.
+.SS show
+Pretty-print a scan JSON report in the terminal with Unicode table,
+ANSI colors, and severity/status filters.
+.TP
+.I scan
+Path to a scan JSON file.
+.TP
+.BI \-\-cat " levels"
+Filter by severity: \fBI\fR, \fBII\fR, \fBIII\fR (comma-separated).
+.TP
+.BI \-\-status " states"
+Filter by status: \fBopen\fR, \fBdrift\fR, \fBpass\fR, \fBwaived\fR, \fBna\fR
+(comma-separated).
+.TP
+.B \-\-no\-color
+Disable ANSI color output.
+.
+.SS summary
+Print a one-line compliance summary per scan, suitable for scripting
+and pipeline integration.
+.TP
+.I scans ...
+One or more paths to scan JSON files.
+.TP
+.B \-\-json
+Output as JSON instead of plain text.
+.
+.SS completions
+Output a shell completion script for tab-completion of commands, flags,
+and format names.
+.TP
+.I shell
+Shell type: \fBbash\fR or \fBzsh\fR.
+.PP
+Install with:
+.RS
+.nf
+eval "$(rhel\-stig\-probe completions bash)"
+.fi
+.RE
+.
+.SS validate
+Validate configuration and/or exceptions files for errors, unknown format
+names, unknown probe domains, and expired waivers.
+.TP
+.BI \-\-config " file"
+Path to INI config file to validate.
+.TP
+.BI \-\-exceptions " file"
+Path to JSON exceptions/waivers file to validate.
+.
+.SH PROBE DOMAINS
+The following 17 active runtime probe domains are registered:
+.TS
+l l l .
+Domain	Description	CAT
+_
+SSH	sshd effective config vs. sshd_config	I/II
+KERNEL_SYSCTL	live sysctl vs. sysctl.d config	II
+KERNEL_MODULES	modprobe.d blacklists	II
+AUDIT	auditctl immutable flag + systemctl	II
+MOUNTS_FS	/proc/mounts vs. /etc/fstab	II
+CRYPTO_FIPS	FIPS mode + crypto-policies	I
+SELINUX_FW	getenforce + firewall-cmd state	II
+AUTH_PAM	shadow perms, pwquality, login.defs	I/II
+TIME_SYNC	chronyc tracking + NTS	II
+SOFTWARE_PKGS	dnf.conf gpgcheck + repo config	II
+GRUB_BOOT	GRUB2 password + Secure Boot	I
+SUDO_CFG	timestamp_timeout, use_pty, policy	I
+DISK_ENCRYPT	LUKS via lsblk + crypttab	I
+SESSION_LOCK	TMOUT + tmux lock-after-time	II
+AIDE_IDS	AIDE install, DB freshness, cron	II
+USB_GUARD	USBGuard service + default deny	II
+PKI_CERTS	Certificate validation + trust anchors	II
+.TE
+.
+.SH OUTPUT FORMATS
+Fifteen output formats are generated per scan (unless limited by
+\fB\-\-formats\fR):
+.TS
+l l l .
+Key	File	Description
+_
+json	stig_report.json	Machine-readable findings + metadata
+csv	stig_report.csv	Spreadsheet import with NIST columns
+ckl	stig_report.ckl	CKL v2 XML for DISA STIG Viewer
+cklb	stig_report.cklb	CKL v3 JSON for DISA STIG Viewer
+ohdf	stig_report.ohdf.json	MITRE SAF / Heimdall OHDF
+oscal	stig_report.oscal.json	NIST OSCAL 1.1.2 Assessment Results
+poam	stig_report_poam.oscal.json	NIST OSCAL 1.1.2 POA&M
+sarif	stig_report.sarif.json	SARIF 2.1.0 for GitHub/Azure DevOps
+xccdf	stig_report_xccdf_results.xml	XCCDF 1.2 Results XML
+sh	remediate_stig_report.sh	Shell remediation script
+yml	remediate_stig_report.yml	Ansible remediation playbook
+html	stig_report.html	Offline HTML with 6 audience views
+jsonl	stig_report.jsonl	JSON Lines for SIEM ingestion
+cef	stig_report.cef	Common Event Format (ArcSight/QRadar)
+syslog	stig_report.syslog	RFC 5424 syslog with structured data
+.TE
+.
+.SH EXIT CODES
+.TP
+.B 0
+All scored controls pass (or no scored controls found).
+.TP
+.B 1
+One or more CAT\ I findings are open (or any open finding when
+\fB\-\-strict\fR is set).
+.TP
+.B 2
+Error (invalid arguments, missing files, parse failure).
+.TP
+.B 3
+Open findings exist but none are CAT\ I (CAT\ II/III only).
+.
+.SH ENVIRONMENT
+.TP
+.B SUDO_UID
+When set (by \fBsudo\fR(8)), the output directory and all files within
+it are \fBchown\fR(2)'d back to this UID after writing.
+This ensures the invoking (non-root) user can access the output.
+.TP
+.B SUDO_GID
+Used alongside \fBSUDO_UID\fR to set the group ownership.
+Falls back to \fBSUDO_UID\fR if not set.
+.TP
+.B NO_COLOR
+When set to any non-empty value, disables ANSI color output in the
+\fBshow\fR subcommand (equivalent to \fB\-\-no\-color\fR).
+.
+.SH FILES
+.TP
+.I ./stig\-probe.conf
+Per-project configuration file (searched first).
+.TP
+.I /etc/stig\-probe/stig\-probe.conf
+System-wide configuration file (searched second).
+.TP
+.I ./stig_out/
+Default output directory for the \fBscan\fR subcommand.
+.TP
+.I ./fleet_out/
+Default output directory for the \fBaggregate\fR subcommand.
+.TP
+.I ./remote_out/
+Default output directory for the \fBremote\-scan\fR subcommand.
+.TP
+.I /usr/share/xml/scap/ssg/content/
+Standard location for SCAP Security Guide (SSG) RHEL datastreams
+used by \fB\-\-run\-oscap\fR when \fB\-\-benchmark\fR is not specified.
+.
+.SH EXAMPLES
+.PP
+Run a full scan with OpenSCAP and all probes:
+.RS
+.nf
+sudo rhel\-stig\-probe scan \-\-run\-oscap \-\-out\-dir ./stig_out \-v
+.fi
+.RE
+.PP
+Parallel probes with waivers and prior-scan comparison:
+.RS
+.nf
+sudo rhel\-stig\-probe scan \-\-run\-oscap \-\-allow\-intrusive \\
+  \-\-exceptions exceptions.json \\
+  \-\-compare ./prior_out/stig_report.json \\
+  \-\-out\-dir ./stig_out \-j4 \-v
+.fi
+.RE
+.PP
+Generate only JSON and SARIF outputs:
+.RS
+.nf
+sudo rhel\-stig\-probe scan \-\-run\-oscap \-\-formats json,sarif \-\-out\-dir ./stig_out
+.fi
+.RE
+.PP
+Parse existing XCCDF results offline (no sudo needed):
+.RS
+.nf
+rhel\-stig\-probe scan \-\-xccdf\-results results.xml \-\-out\-dir ./demo_out
+.fi
+.RE
+.PP
+Dry run to verify configuration:
+.RS
+.nf
+sudo rhel\-stig\-probe scan \-\-run\-oscap \-\-dry\-run
+.fi
+.RE
+.PP
+Validate config and exceptions files:
+.RS
+.nf
+rhel\-stig\-probe validate \-\-config stig\-probe.conf \-\-exceptions exceptions.json
+.fi
+.RE
+.PP
+Compare two scans for regressions:
+.RS
+.nf
+rhel\-stig\-probe compare prior.json current.json
+.fi
+.RE
+.PP
+Fleet aggregation across multiple hosts:
+.RS
+.nf
+rhel\-stig\-probe aggregate host*/stig_report.json \-\-out\-dir ./fleet_out
+.fi
+.RE
+.PP
+Remote scanning over SSH:
+.RS
+.nf
+rhel\-stig\-probe remote\-scan root@host1 root@host2 \\
+  \-\-ssh\-key ~/.ssh/id_rsa \-\-out\-dir ./remote_out \-j4
+.fi
+.RE
+.PP
+Pretty-print a scan with filters:
+.RS
+.nf
+rhel\-stig\-probe show stig_out/stig_report.json \-\-cat I \-\-status open
+.fi
+.RE
+.PP
+One-liner compliance summary for scripting:
+.RS
+.nf
+rhel\-stig\-probe summary stig_out/*.json \-\-json
+.fi
+.RE
+.PP
+Install shell completions:
+.RS
+.nf
+eval "$(rhel\-stig\-probe completions bash)"
+.fi
+.RE
+.PP
+Generate NIST 800-series mapping:
+.RS
+.nf
+sudo rhel\-stig\-probe scan \-\-run\-oscap \-\-nist\-map \-\-out\-dir ./stig_out
+.fi
+.RE
+.
+.SH NIST 800\-SERIES COVERAGE
+The tool embeds comprehensive NIST 800-series mappings for offline use:
+.TP
+.B 800-53 Rev 5
+150+ CCI-to-control mappings covering all RHEL STIG CCIs across 20
+control families.
+.TP
+.B 800-53B
+Control baselines (LOW, MODERATE, HIGH) for impact-level assessment.
+.TP
+.B 800-171 Rev 2
+80+ CUI protection requirements cross-referenced to 800-53 controls.
+.TP
+.B Cross-References
+17 NIST 800-series publications: SP\ 800-30, 800-37, 800-40, 800-46,
+800-52, 800-53A, 800-57, 800-63B, 800-70, 800-77, 800-83, 800-92,
+800-114, 800-123, 800-128, 800-137, 800-175B.
+.
+.SH SEE ALSO
+.BR oscap (8),
+.BR scap\-security\-guide (8),
+.BR auditctl (8),
+.BR sshd_config (5),
+.BR sysctl (8),
+.BR getenforce (8),
+.BR firewall\-cmd (1),
+.BR chronyc (1),
+.BR cryptsetup (8),
+.BR usbguard (1)
+.PP
+DISA STIG Library: https://public.cyber.mil/stigs/
+.br
+NIST SP 800-53 Rev 5: https://csrc.nist.gov/publications/detail/sp/800-53/rev-5/final
+.br
+NIST SP 800-171 Rev 2: https://csrc.nist.gov/publications/detail/sp/800-171/rev-2/final
+.br
+Project Repository: https://github.com/max-Duv/rhel-stig-probe
+.
+.SH AUTHORS
+.B rhel\-stig\-probe
+was created by max-Duv <mpd5945@psu.edu>.

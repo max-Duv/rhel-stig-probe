@@ -1,0 +1,24 @@
+Source: rhel-stig-probe
+Section: admin
+Priority: optional
+Maintainer: max-Duv <mpd5945@psu.edu>
+Build-Depends: debhelper-compat (= 13),
+               dh-python,
+               python3-all (>= 3.8),
+               python3-setuptools (>= 64)
+Standards-Version: 4.6.2
+Homepage: https://github.com/max-Duv/rhel-stig-probe
+Rules-Requires-Root: no
+
+Package: rhel-stig-probe
+Architecture: all
+Depends: python3 (>= 3.8), ${python3:Depends}, ${misc:Depends}
+Description: Air-gapped RHEL 8/9+ DISA STIG validator with runtime probing
+ Zero-dependency Python 3 RHEL 8/9+ DISA STIG validator that combines
+ OpenSCAP/XCCDF scan ingestion with active runtime probes to catch
+ config-vs-runtime drift across CAT I, CAT II, and CAT III controls.
+ .
+ Covers 17 probe domains, produces 15 output formats (JSON, CSV, CKL,
+ CKLB, OHDF, OSCAL AR, OSCAL POA&M, SARIF, XCCDF Results, JSON Lines,
+ CEF, Syslog, Shell, Ansible, HTML), and maps findings to NIST 800-53
+ Rev 5, 800-53B baselines, and 800-171 Rev 2 requirements.

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.0] - 2026-12-21
+
+### Added
+- **Expanded PKI certs probe** — 4 new checks: certificate chain depth, expiration within 30 days, self-signed CA trust store, RSA/EC key size minimums
+- **Offline STIG title database** — 100+ RHEL 8/9 STIG ID→title mappings, `stig_title` column in CSV, fallback titles in `show` output
+- **Integration tests** — 21 end-to-end tests covering full scan pipeline, --formats, compare, aggregate, show, summary, --nist-map, --dry-run
+- **Performance benchmark** (`tools/benchmark.py`) — synthetic XCCDF generation, per-phase timing, memory profiling via tracemalloc
+- **Man page** (`docs/rhel-stig-probe.1`) — comprehensive troff man page covering all 12 commands, 17 probes, 15 formats, examples
+- **RPM/DEB packaging** — `packaging/rhel-stig-probe.spec` for RHEL 8/9, `packaging/debian/` for Debian/Ubuntu, build instructions
+- **366 unit tests** (up from 308)
+
 ## [1.2.0] - 2026-12-21
 
 ### Added
@@ -10,7 +21,7 @@
   - **800-Series Cross-References**: 17 publications (800-30, 800-37, 800-40, 800-46, 800-52, 800-57, 800-63B, 800-70, 800-77, 800-83, 800-92, 800-114, 800-123, 800-128, 800-137, 800-175B, 800-53A)
 - **NIST 800 Series HTML tab** — 5 cards: overview KPIs, 800-53 heatmap with baseline badges, family detail with 800-series refs, 800-171 CUI requirements with per-section compliance, publication cross-reference map
 - **NIST traceability in all output formats**:
-  - CSV: `nist_controls` and `nist_baselines` columns
+  - CSV: `nist_controls`, `nist_baselines`, and `stig_title` columns
   - SARIF: `nist-controls` and `nist-baselines` in rule properties
   - OSCAL AR: `control-id` and `baseline` props on each observation
   - OSCAL POA&M: `control-id`, `baseline`, and 800-171 `requirement` props on each POA&M item

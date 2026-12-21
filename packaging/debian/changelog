@@ -1,0 +1,13 @@
+rhel-stig-probe (1.2.0-1) unstable; urgency=medium
+
+  * Initial Debian packaging.
+  * Comprehensive NIST 800-series compliance framework:
+    - 800-53 Rev 5: 150+ CCI-to-control mappings
+    - 800-53B: control baselines (LOW/MODERATE/HIGH)
+    - 800-171 Rev 2: 80+ CUI protection requirements
+    - 17 NIST 800-series publication cross-references
+  * NIST traceability in all output formats (CSV, SARIF, OSCAL AR, POA&M)
+  * --dry-run mode, validate subcommand, expired waiver warnings
+  * 308 unit tests, zero dependencies
+
+ -- max-Duv <mpd5945@psu.edu>  Sat, 21 Dec 2026 00:00:00 +0000

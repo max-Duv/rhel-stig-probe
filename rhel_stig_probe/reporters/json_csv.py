@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from ..nist_map import get_nist_controls, get_baseline
+from ..stig_titles import get_stig_title
 
 
 def _csv_safe(val: Any) -> str:
@@ -23,7 +24,7 @@ def write_json_report(doc: Dict[str, Any], path: str) -> None:
 def write_csv_report(doc: Dict[str, Any], path: str) -> None:
     findings = doc.get("findings", [])
     cols = [
-        "id", "stig_id", "vuln_id", "cat", "domain", "status",
+        "id", "stig_id", "stig_title", "vuln_id", "cat", "domain", "status",
         "config_state", "runtime_state", "source", "title",
         "cci_ids", "nist_controls", "nist_baselines",
         "evidence", "remediation", "waiver_reason",
@@ -36,9 +37,11 @@ def write_csv_report(doc: Dict[str, Any], path: str) -> None:
             cci_ids = f.get("cci_ids") or []
             ctrls = get_nist_controls(cci_ids)
             baselines = [f"{c}:{get_baseline(c)}" for c in ctrls if get_baseline(c) != "NONE"]
+            stig_id = f.get("stig_id", "")
             w.writerow({
                 "id": _csv_safe(f.get("id", "")),
-                "stig_id": _csv_safe(f.get("stig_id", "")),
+                "stig_id": _csv_safe(stig_id),
+                "stig_title": _csv_safe(f.get("title") or get_stig_title(stig_id)),
                 "vuln_id": _csv_safe(f.get("vuln_id", "")),
                 "cat": _csv_safe(f.get("cat", "")),
                 "domain": _csv_safe(f.get("domain", "")),

@@ -1,0 +1,24 @@
+#!/usr/bin/make -f
+
+export PYBUILD_NAME=rhel-stig-probe
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_test:
+	python3 -m unittest discover -s tests -v
+
+override_dh_auto_install:
+	dh_auto_install
+	# Man page
+	install -Dpm 0644 docs/rhel-stig-probe.1 \
+	    debian/rhel-stig-probe/usr/share/man/man1/rhel-stig-probe.1
+	# Bash completion
+	install -Dpm 0644 completions/rhel-stig-probe.bash \
+	    debian/rhel-stig-probe/usr/share/bash-completion/completions/rhel-stig-probe
+	# Zsh completion
+	install -Dpm 0644 completions/rhel-stig-probe.zsh \
+	    debian/rhel-stig-probe/usr/share/zsh/vendor-completions/_rhel-stig-probe
+	# Sample config
+	install -Dpm 0644 packaging/stig-probe.conf.sample \
+	    debian/rhel-stig-probe/etc/stig-probe/stig-probe.conf.sample

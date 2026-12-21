@@ -1,0 +1,3 @@
+completions/rhel-stig-probe.bash usr/share/bash-completion/completions/
+completions/rhel-stig-probe.zsh usr/share/zsh/vendor-completions/
+packaging/stig-probe.conf.sample etc/stig-probe/
