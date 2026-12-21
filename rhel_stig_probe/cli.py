@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -56,6 +57,26 @@ def _check_outdir_writable(out_dir: Path) -> None:
         test_file.unlink()
     except OSError as e:
         sys.exit(f"ERROR: --out-dir '{out_dir}' is not writable: {e}")
+
+
+def _fix_output_ownership(out_dir: Path, verbose: bool = False) -> None:
+    """When run under sudo, chown output dir + files back to the invoking user."""
+    sudo_uid = os.environ.get("SUDO_UID")
+    sudo_gid = os.environ.get("SUDO_GID")
+    if not sudo_uid:
+        return
+    try:
+        uid = int(sudo_uid)
+        gid = int(sudo_gid or sudo_uid)
+    except ValueError:
+        return
+    try:
+        os.chown(str(out_dir), uid, gid)
+        for item in out_dir.rglob("*"):
+            os.chown(str(item), uid, gid)
+        _vlog(f"[OUTPUT] Fixed ownership to uid={uid} gid={gid}", verbose)
+    except (OSError, AttributeError):
+        pass
 
 
 def _determine_exit_code(findings: list, summary: Dict[str, Any], strict: bool) -> int:
@@ -320,6 +341,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         if sig:
             print(f"  SIG  : {sig}")
 
+    _fix_output_ownership(out_dir, verbose=verbose)
     _print_summary(summary, paths, out_dir)
 
     strict = getattr(args, "strict", False)
@@ -378,6 +400,7 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
     print(f"  Outlier findings (1 host only):  {outlier}")
     print(f"  JSON: {json_path}")
     print(f"  CSV:  {csv_path}")
+    _fix_output_ownership(out_dir)
     return 0
 
 
@@ -416,6 +439,7 @@ def cmd_remote_scan(args: argparse.Namespace) -> int:
         _vlog(f"[REMOTE] {host.display}: {n_probes} probe results collected", verbose)
 
     print(f"\nRemote scan complete: {len(hosts) - errors} succeeded, {errors} failed")
+    _fix_output_ownership(out_dir, verbose=verbose)
     return 1 if errors == len(hosts) else 0
 
 
