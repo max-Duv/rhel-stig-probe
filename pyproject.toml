@@ -1,14 +1,41 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "rhel-stig-probe"
-version = "0.1.0"
-description = "Air-gapped RHEL 8/9+ DISA STIG validator combining OpenSCAP/XCCDF with active runtime probes"
-requires-python = ">=3.8"
+version = "0.2.0"
+description = "Air-gapped RHEL 8/9+ DISA STIG validator with active runtime probing"
 readme = "README.md"
+license = "MIT"
+requires-python = ">=3.8"
 dependencies = []
+authors = [
+    { name = "max-Duv" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: System :: Systems Administration",
+]
+keywords = ["stig", "rhel", "disa", "compliance", "security", "openscap", "oscal", "hardening"]
 
 [project.scripts]
 rhel-stig-probe = "rhel_stig_probe.cli:main"
+
+[project.urls]
+Repository = "https://github.com/max-Duv/rhel-stig-probe"
+
+[tool.setuptools.packages.find]
+include = ["rhel_stig_probe*"]

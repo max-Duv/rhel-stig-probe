@@ -1,0 +1,48 @@
+# Changelog
+
+## [0.2.0] - 2026-12-20
+
+### Added
+- **16 probe domains** (up from 10): GRUB boot, sudo config, disk encryption, session lock, AIDE/IDS, USBGuard
+- **Expanded SSH probes**: Ciphers, MACs, KexAlgorithms, MaxAuthTries, LoginGraceTime, HostbasedAuthentication, Match block analysis
+- **OSCAL POA&M reporter** (NIST OSCAL 1.1.2 Plan of Action & Milestones)
+- **SARIF 2.1.0 reporter** (GitHub Code Scanning / Azure DevOps integration)
+- **NIST 800-53 Rev 5 mapping** (`--nist-map` flag, 90+ CCI-to-control mappings)
+- **Config file support** (`--config`, INI format, `dump-config` subcommand)
+- **Skip domains** (`skip_domains` in config, filters probe modules at runtime)
+- **Parallel probe execution** (`-j N` flag, ThreadPoolExecutor-based)
+- **Structured exit codes**: 0=pass, 1=CAT I open, 3=CAT II/III only, 2=error
+- **`--strict` mode**: exit 1 on any open finding
+- **Verbose logging** (`-v` flag with timing for each phase)
+- **Output directory writability check** before expensive probe work
+- **XML entity expansion protection** in SCAP parser (defused parsing)
+- **GitHub Actions CI** with Python 3.8-3.12 matrix
+- **90 unit tests** covering probes, classification, reporters, config, NIST mapping
+
+### Fixed
+- `/etc/shadow` mode 0640 accepted on RHEL 9+ (AUTH_PAM)
+- Chrony `maxpoll 10` default treated as compliant (TIME_SYNC)
+- INI section-aware `dnf.conf` parsing (SOFTWARE_PKGS)
+- Kernel modules checks `/usr/lib/modprobe.d/` and `/run/modprobe.d/` (KERNEL_MODULES)
+- `NEEDS_PRIVILEGE` on `/proc/modules` permission denied instead of crash
+- Compare keys by `stig_id` for cross-RHEL-version stability
+- V-ID waiver scope includes version guard
+- `MANUAL_REVIEW` added to open states
+- OHDF waiver_data emitted for waived controls
+- OSCAL `published` field added to metadata
+
+### Changed
+- Probe registry expanded from 10 to 16 domains
+- Warning on conflicting `--xccdf-results` + `--run-oscap` flags
+
+## [0.1.0] - 2026-12-19
+
+### Added
+- Initial release
+- 10 active runtime probe domains (SSH, sysctl, auditd, mounts, FIPS, SELinux, auth/PAM, chrony, software packages, kernel modules)
+- OpenSCAP/XCCDF scan ingestion with auto-detection of RHEL 8/9 SSG
+- 8 output formats: JSON, CSV, CKL, CKLB, OHDF, OSCAL AR, shell remediation, Ansible remediation
+- HTML report with 5 audience-switchable views
+- Waivers/exceptions with automatic expiration
+- Scan-to-scan diffing
+- Evidence bundle with SHA-256 manifest
