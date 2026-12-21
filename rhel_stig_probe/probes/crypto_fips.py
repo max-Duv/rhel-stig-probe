@@ -24,6 +24,9 @@ def run_crypto_probes(ctx: ProbeContext) -> List[ProbeResult]:
             ProbeResult("PRB-CRP-002", "CRYPTO_FIPS", "System crypto-policy enforces FIPS (no weak subpolicies)", "high",
                         ["RHEL-08-010022", "RHEL-09-672010"], "NOT_APPLICABLE", "NOT_APPLICABLE",
                         "Skipped on non-Linux host", "update-crypto-policies --set FIPS", False, ["CCI-001453"]),
+            ProbeResult("PRB-CRP-003", "CRYPTO_FIPS", "OpenSSL operates in FIPS mode", "high",
+                        ["RHEL-09-672035"], "NOT_APPLICABLE", "NOT_APPLICABLE",
+                        "Skipped on non-Linux host", "Ensure FIPS mode is enabled system-wide", False, ["CCI-000803"]),
         ]
 
     out: List[ProbeResult] = []
@@ -52,4 +55,30 @@ def run_crypto_probes(ctx: ProbeContext) -> List[ProbeResult]:
         "Run: update-crypto-policies --set FIPS (or FIPS:OSPP); avoid AD-SUPPORT/LEGACY subpolicies",
         False, ["CCI-001453"],
     ))
+
+    # PRB-CRP-003: OpenSSL FIPS mode
+    rc_ossl, ossl_out, ossl_err = run_cmd(["openssl", "list", "-providers"], timeout_sec=5)
+    if rc_ossl == 127:
+        ossl_fips_conf = read_text("/etc/pki/tls/openssl.cnf")
+        if ossl_fips_conf and ossl_fips_conf != "__PERMISSION_DENIED__":
+            ossl_has_fips = "fips" in ossl_fips_conf.lower()
+            ossl_state = "PASS" if ossl_has_fips else "FAIL"
+            ossl_ev = f"openssl.cnf references FIPS={ossl_has_fips} (openssl binary not found)"
+        else:
+            ossl_state = "NOT_CHECKED"
+            ossl_ev = "openssl not found, cannot verify FIPS provider"
+    elif rc_ossl == 0:
+        ossl_has_fips = "fips" in ossl_out.lower()
+        ossl_state = "PASS" if ossl_has_fips else "FAIL"
+        ossl_ev = f"openssl providers: {'FIPS loaded' if ossl_has_fips else 'FIPS NOT loaded'}"
+    else:
+        ossl_state = "FAIL"
+        ossl_ev = f"openssl list -providers failed: {ossl_err}"
+    out.append(ProbeResult(
+        "PRB-CRP-003", "CRYPTO_FIPS", "OpenSSL operates in FIPS mode", "high",
+        ["RHEL-09-672035"], ossl_state, ossl_state, ossl_ev,
+        "Ensure FIPS mode is enabled system-wide: fips-mode-setup --enable && reboot",
+        False, ["CCI-000803"],
+    ))
+
     return out

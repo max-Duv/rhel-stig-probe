@@ -15,6 +15,7 @@ from .crypto_fips import run_crypto_probes
 from .disk_encrypt import run_disk_encrypt_probes
 from .grub_boot import run_grub_boot_probes
 from .kernel_modules import run_kernel_module_probes
+from .pki_certs import run_pki_cert_probes
 from .mounts import run_mount_probes
 from .selinux_fw import run_selinux_fw_probes
 from .session_lock import run_session_lock_probes
@@ -44,6 +45,7 @@ ALL_PROBE_MODULES: List[tuple[str, ProbeFn]] = [
     ("SESSION_LOCK", run_session_lock_probes),
     ("AIDE_IDS", run_aide_probes),
     ("USB_GUARD", run_usb_guard_probes),
+    ("PKI_CERTS", run_pki_cert_probes),
 ]
 
 _print_lock = threading.Lock()

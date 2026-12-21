@@ -43,6 +43,12 @@ def run_auth_pam_probes(ctx: ProbeContext) -> List[ProbeResult]:
             ProbeResult("PRB-AUTH-003", "AUTH_PAM", "login.defs PASS_MAX_DAYS <= 60", "medium",
                         ["RHEL-08-020200", "RHEL-09-611135"], "NOT_APPLICABLE", "NOT_APPLICABLE",
                         "Skipped on non-Linux host", "Set PASS_MAX_DAYS 60 in /etc/login.defs", False, ["CCI-000199"]),
+            ProbeResult("PRB-AUTH-004", "AUTH_PAM", "No accounts with blank passwords", "high",
+                        ["RHEL-09-411050", "RHEL-08-010121"], "NOT_APPLICABLE", "NOT_APPLICABLE",
+                        "Skipped on non-Linux host", "Lock or set passwords for blank accounts", False, ["CCI-000366"]),
+            ProbeResult("PRB-AUTH-005", "AUTH_PAM", "Account lockout after failed attempts (faillock deny <= 5)", "high",
+                        ["RHEL-09-411075", "RHEL-08-020010"], "NOT_APPLICABLE", "NOT_APPLICABLE",
+                        "Skipped on non-Linux host", "Set deny = 3 in /etc/security/faillock.conf", False, ["CCI-000044"]),
         ]
 
     out: List[ProbeResult] = []
