@@ -5,10 +5,13 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+from ..nist_map import CCI_TO_CONTROL, CONTROL_FAMILIES
+
 
 def write_html_report(doc: Dict[str, Any], path: str) -> None:
-    """Writes a 100% offline, zero-CDN, print-ready HTML report with 5 audience views."""
+    """Writes a 100% offline, zero-CDN, print-ready HTML report with 6 audience views."""
     payload = json.dumps(doc).replace("</", "<\\/").replace("<!--", "\\u003c!--")
+    nist_payload = json.dumps({"cci_map": CCI_TO_CONTROL, "families": CONTROL_FAMILIES}).replace("</", "<\\/")
     host = doc.get("host", {})
     title = html.escape(f"RHEL STIG Probe Report — {host.get('hostname', 'host')}")
 
@@ -158,6 +161,7 @@ def write_html_report(doc: Dict[str, Any], path: str) -> None:
   <button class="tab" data-v="isso"><span class="kcap">3</span>ISSO <span class="cnt" id="cntIsso">0</span></button>
   <button class="tab" data-v="architect"><span class="kcap">4</span>Security Architect</button>
   <button class="tab" data-v="sysadmin"><span class="kcap">5</span>Systems Admin <span class="cnt" id="cntSys">0</span></button>
+  <button class="tab" data-v="nist"><span class="kcap">6</span>NIST 800-53</button>
 </nav>
 <main>
   <section class="view active" id="v-sponsor"></section>
@@ -165,9 +169,11 @@ def write_html_report(doc: Dict[str, Any], path: str) -> None:
   <section class="view" id="v-isso"></section>
   <section class="view" id="v-architect"></section>
   <section class="view" id="v-sysadmin"></section>
+  <section class="view" id="v-nist"></section>
 </main>
 <script>
 const DOC = {payload};
+const NIST = {nist_payload};
 const S = DOC.summary || {{}};
 const F = DOC.findings || [];
 const OPEN = new Set(["CONFIRMED_FAIL","CONFIG_PASS_RUNTIME_FAIL","RUNTIME_PASS_CONFIG_FAIL"]);
@@ -369,8 +375,25 @@ function renderArchitect() {{
     const pct = sc ? `${{Math.round(d.pass / sc * 100)}}%` : "N/A";
     return `<tr><td class="num"><b>${{esc(dom)}}</b></td><td class="num">${{esc(d.total)}}</td><td class="num" style="color:var(--ok)">${{esc(d.pass)}}</td><td class="num" style="color:var(--err)">${{esc(d.open)}}</td><td class="num" style="color:var(--warn)">${{esc(d.drift)}}</td><td class="num">${{esc(d.waived)}}</td><td class="num">${{pct}}</td></tr>`;
   }}).join("");
+  const barRows = entries.map(([dom, d]) => {{
+    const sc = Math.max(1, d.pass + d.open);
+    const pW = (d.pass / sc * 100).toFixed(1);
+    const oW = (d.open / sc * 100).toFixed(1);
+    return `<div style="display:grid;grid-template-columns:120px 1fr 60px;gap:8px;align-items:center;margin-bottom:4px;">
+      <span class="num" style="font-size:11px;font-weight:600;">${{esc(dom)}}</span>
+      <div style="height:18px;background:var(--track);border-radius:3px;overflow:hidden;display:flex;">
+        <div style="width:${{pW}}%;background:var(--ok);height:100%;"></div>
+        <div style="width:${{oW}}%;background:var(--err);height:100%;"></div>
+      </div>
+      <span class="num" style="font-size:10px;color:var(--muted);text-align:right;">${{d.pass}}/${{sc}}</span>
+    </div>`;
+  }}).join("");
   $("v-architect").innerHTML = `
     <div class="card"><div class="card-h">Domain Risk Heatmap (Click to Drill Down)</div><div class="card-b"><div class="hm-grid">${{cells}}</div></div></div>
+    <div class="card"><div class="card-h">Domain Coverage Bars</div><div class="card-b">
+      ${{barRows}}
+      <div class="legend" style="margin-top:8px;"><span><i style="background:var(--ok)"></i>Pass</span><span><i style="background:var(--err)"></i>Open</span><span><i style="background:var(--track)"></i>Waived / N/A</span></div>
+    </div></div>
     <div class="card"><div class="card-h">Domain Coverage Matrix</div><div class="card-b">
       <table><thead><tr><th>Domain</th><th>Total</th><th>Pass</th><th>Open</th><th>Drift</th><th>Waived</th><th>% Pass</th></tr></thead><tbody>${{rows}}</tbody></table>
     </div></div>`;
@@ -401,8 +424,20 @@ document.addEventListener("click", ev => {{
   if (jseg && window._issoFilter) {{ window._issoFilter(jseg.dataset.jumpCat, jseg.dataset.jumpSt); return; }}
   const hcell = ev.target.closest(".hm-cell");
   if (hcell && window._issoDomain) {{ window._issoDomain(hcell.dataset.dom); return; }}
+  const nistCell = ev.target.closest("[data-nist-fam]");
+  if (nistCell) {{
+    const fc = nistCell.dataset.nistFam;
+    const drw = $("nist-drw-" + fc);
+    if (drw) drw.classList.toggle("open");
+    return;
+  }}
   const drow = ev.target.closest("tr.data-row");
-  if (drow) {{ const drw = $("drw-" + drow.dataset.drw); if (drw) drw.classList.toggle("open"); }}
+  if (drow) {{
+    const drw = $("drw-" + drow.dataset.drw);
+    if (drw) drw.classList.toggle("open");
+    const ndrw = $("nist-drw-" + drow.dataset.nistDrw);
+    if (ndrw) ndrw.classList.toggle("open");
+  }}
 }});
 
 window.addEventListener("keydown", ev => {{
@@ -410,12 +445,81 @@ window.addEventListener("keydown", ev => {{
     if (ev.key === "Escape") document.activeElement.blur();
     return;
   }}
-  const map = {{"1":"sponsor","2":"issm","3":"isso","4":"architect","5":"sysadmin"}};
+  const map = {{"1":"sponsor","2":"issm","3":"isso","4":"architect","5":"sysadmin","6":"nist"}};
   if (map[ev.key]) switchTab(map[ev.key]);
   else if (ev.key === "/") {{ ev.preventDefault(); switchTab("isso"); $("issoQ")?.focus(); }}
 }});
 
-renderSponsor(); renderISSM(); renderISSO(); renderArchitect(); renderSysAdmin();
+function renderNist() {{
+  const cci = NIST.cci_map || {{}};
+  const fams = NIST.families || {{}};
+  const famData = {{}};
+  F.forEach(f => {{
+    const ccis = f.cci_ids || [];
+    const seenFam = new Set();
+    let mapped = false;
+    ccis.forEach(c => {{
+      const ctrl = cci[c];
+      if (!ctrl) return;
+      mapped = true;
+      const fc = ctrl.split("-")[0];
+      if (seenFam.has(fc)) return;
+      seenFam.add(fc);
+      if (!famData[fc]) famData[fc] = {{name: fams[fc] || fc, controls: new Set(), pass: 0, open: 0, waived: 0, other: 0, total: 0, findings: []}};
+      famData[fc].controls.add(ctrl);
+      famData[fc].total++;
+      famData[fc].findings.push(f);
+      if (f.status === "VERIFIED_PASS") famData[fc].pass++;
+      else if (OPEN.has(f.status)) famData[fc].open++;
+      else if (f.status === "WAIVED") famData[fc].waived++;
+      else famData[fc].other++;
+    }});
+    if (!mapped && ccis.length === 0) {{
+      if (!famData["--"]) famData["--"] = {{name: "Unmapped", controls: new Set(), pass: 0, open: 0, waived: 0, other: 0, total: 0, findings: []}};
+      famData["--"].total++;
+      famData["--"].findings.push(f);
+      if (f.status === "VERIFIED_PASS") famData["--"].pass++;
+      else if (OPEN.has(f.status)) famData["--"].open++;
+      else if (f.status === "WAIVED") famData["--"].waived++;
+      else famData["--"].other++;
+    }}
+  }});
+  const sorted = Object.entries(famData).sort((a,b) => b[1].open - a[1].open || a[0].localeCompare(b[0]));
+  const heatCells = sorted.map(([fc, d]) => {{
+    const sc = d.pass + d.open;
+    const pct = sc ? Math.round(d.pass / sc * 100) : 100;
+    const cls = pct >= 90 ? "hm-ok" : (pct >= 50 ? "hm-warn" : "hm-err");
+    return `<div class="hm-cell ${{cls}}" data-nist-fam="${{esc(fc)}}">
+      <div class="hm-name">${{esc(fc)}} — ${{esc(d.name)}}</div>
+      <div class="hm-meta">${{d.controls.size}} controls · ${{pct}}% · ${{d.open}} open</div>
+    </div>`;
+  }}).join("");
+  const tableRows = sorted.map(([fc, d]) => {{
+    const sc = d.pass + d.open;
+    const pct = sc ? Math.round(d.pass / sc * 100) : 100;
+    const ctrlList = [...d.controls].sort().join(", ");
+    return `<tr class="data-row" data-nist-drw="${{esc(fc)}}">
+      <td class="num"><b>${{esc(fc)}}</b></td><td>${{esc(d.name)}}</td>
+      <td class="num" style="max-width:200px;word-break:break-word">${{esc(ctrlList) || "—"}}</td>
+      <td class="num" style="color:var(--ok)">${{d.pass}}</td><td class="num" style="color:var(--err)">${{d.open}}</td>
+      <td class="num">${{d.waived}}</td><td class="num">${{pct}}%</td>
+    </tr>
+    <tr class="drawer-row" id="nist-drw-${{esc(fc)}}"><td colspan="7">
+      <table style="font-size:11px;"><thead><tr><th>STIG ID</th><th>Title</th><th>Status</th><th>Domain</th></tr></thead><tbody>
+      ${{d.findings.map(f => `<tr><td class="num">${{esc(f.stig_id)}}</td><td>${{esc(f.title)}}</td><td>${{badge(f.status)}}</td><td class="num">${{esc(f.domain)}}</td></tr>`).join("")}}
+      </tbody></table>
+    </td></tr>`;
+  }}).join("");
+
+  $("v-nist").innerHTML = `
+    <div class="card"><div class="card-h">NIST 800-53 Rev 5 Compliance Heatmap (Click Family to Drill Down)</div>
+      <div class="card-b"><div class="hm-grid">${{heatCells}}</div></div></div>
+    <div class="card"><div class="card-h">Control Family Summary</div><div class="card-b">
+      <table><thead><tr><th>Family</th><th>Name</th><th>Controls</th><th>Pass</th><th>Open</th><th>Waived</th><th>Compliance</th></tr></thead><tbody>${{tableRows}}</tbody></table>
+    </div></div>`;
+}}
+
+renderSponsor(); renderISSM(); renderISSO(); renderArchitect(); renderSysAdmin(); renderNist();
 </script>
 </body>
 </html>
