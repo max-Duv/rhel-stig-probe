@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.2.0] - 2026-12-21
+
+### Added
+- **Comprehensive NIST 800-series compliance framework**:
+  - **800-53 Rev 5**: expanded to 150+ CCI→control mappings, covering all RHEL STIG CCIs
+  - **800-53B**: control baselines (LOW/MODERATE/HIGH) tagged per control and per finding
+  - **800-171 Rev 2**: 80+ CUI protection requirements cross-referenced to 800-53 controls
+  - **800-Series Cross-References**: 17 publications (800-30, 800-37, 800-40, 800-46, 800-52, 800-57, 800-63B, 800-70, 800-77, 800-83, 800-92, 800-114, 800-123, 800-128, 800-137, 800-175B, 800-53A)
+- **NIST 800 Series HTML tab** — 5 cards: overview KPIs, 800-53 heatmap with baseline badges, family detail with 800-series refs, 800-171 CUI requirements with per-section compliance, publication cross-reference map
+- **NIST traceability in all output formats**:
+  - CSV: `nist_controls` and `nist_baselines` columns
+  - SARIF: `nist-controls` and `nist-baselines` in rule properties
+  - OSCAL AR: `control-id` and `baseline` props on each observation
+  - OSCAL POA&M: `control-id`, `baseline`, and 800-171 `requirement` props on each POA&M item
+  - `--nist-map` JSON: now includes 800-series cross-reference map alongside 800-53/171 data
+- **`--dry-run` mode** — preview what probes/formats/settings would be used without executing
+- **`validate` subcommand** — check config and exceptions files for errors, unknown formats, expired waivers
+- **Expired waiver warnings** — scan prints warnings for expired exceptions that won't be applied
+- **Config file `--formats`** — `[output] formats` setting now properly applied to scan args
+- **308 unit tests** (up from 232)
+
 ## [1.1.0] - 2026-12-21
 
 ### Added
@@ -8,18 +29,9 @@
 - **`summary` subcommand** — one-line compliance summary per host for scripting; supports `--json` output
 - **`completions` subcommand** — emit bash/zsh completion scripts for air-gapped installs
 - **Shell completion scripts** in `completions/` directory (bash + zsh)
-- **NIST 800 Series tab** in HTML report — comprehensive multi-framework compliance view:
-  - **800-53 Rev 5**: 150+ CCI→control mappings, compliance heatmap, expandable per-family findings
-  - **800-53B**: Control baselines (LOW/MODERATE/HIGH) shown per family and per finding
-  - **800-171 Rev 2**: 80+ CUI protection requirements mapped to 800-53 controls with compliance %
-  - **800-Series Cross-References**: 17 publications (800-92, 800-123, 800-128, 800-137, etc.)
-  - Overview KPIs, baseline badges, expandable 800-171 sections, publication reference map
+- **NIST 800-53 Rev 5 tab** in HTML report — control family compliance heatmap, expandable per-family findings
 - **Domain coverage bar chart** in Security Architect HTML tab — pass/open ratio per probe domain
-- **`--dry-run` mode** — preview what probes/formats/settings would be used without executing
-- **`validate` subcommand** — check config and exceptions files for errors, unknown formats, expired waivers
-- **Expired waiver warnings** — scan prints warnings for expired exceptions that won't be applied
-- **Config file `--formats`** — `[output] formats` setting now properly applied to scan args
-- **308 unit tests** (up from 232)
+- **232 → 270 unit tests**
 
 ## [1.0.0] - 2026-12-20
 
