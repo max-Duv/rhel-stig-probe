@@ -29,7 +29,7 @@ from .reporters.sarif import write_sarif
 from .reporters.xccdf_results import write_xccdf_results
 from .reporters.siem import write_cef, write_jsonlines, write_syslog
 from .aggregate import aggregate_scans, write_fleet_csv, write_fleet_json
-from .nist_map import nist_summary
+from .nist_map import nist_summary, NIST_800_SERIES_XREFS
 from .remote import RemoteHost, remote_scan_multi
 from .plugins import run_plugin_probes
 from .scap_parser import default_ssg_datastream, parse_xccdf_results, run_oscap_scan
@@ -383,8 +383,16 @@ def cmd_scan(args: argparse.Namespace) -> int:
         nist_path = str(out_dir / f"{args.stem}_nist_map.json")
         t0 = time.monotonic()
         nist_data = nist_summary(doc["findings"])
+        nist_output = {
+            "nist_800_53_rev5": nist_data,
+            "nist_800_series_xrefs": {
+                fam: [{"pub": r["pub"], "title": r["title"], "relevance": r["relevance"]}
+                      for r in refs]
+                for fam, refs in NIST_800_SERIES_XREFS.items()
+            },
+        }
         Path(nist_path).write_text(
-            json.dumps({"nist_800_53_rev5_mapping": nist_data}, indent=2),
+            json.dumps(nist_output, indent=2),
             encoding="utf-8",
         )
         paths["nist"] = nist_path
@@ -647,7 +655,7 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--strict", action="store_true",
                     help="Exit 1 on ANY open finding, not just CAT I")
     sc.add_argument("--nist-map", action="store_true",
-                    help="Write a NIST 800-53 Rev 5 control family mapping JSON alongside other outputs")
+                    help="Write NIST 800-series mapping JSON (800-53 Rev 5, 800-53B baselines, 800-171, cross-refs)")
     sc.add_argument("--plugin-dir", help="Directory containing custom probe plugins (*.py)")
     sc.add_argument("--formats",
                     help="Comma-separated output formats (default: all). "
