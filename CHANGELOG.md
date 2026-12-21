@@ -8,7 +8,9 @@
 - **`summary` subcommand** — one-line compliance summary per host for scripting; supports `--json` output
 - **`completions` subcommand** — emit bash/zsh completion scripts for air-gapped installs
 - **Shell completion scripts** in `completions/` directory (bash + zsh)
-- **261 unit tests** (up from 232)
+- **NIST 800-53 Rev 5 tab** in HTML report — control family compliance heatmap, expandable findings per family
+- **Domain coverage bar chart** in Security Architect HTML tab — pass/open ratio per probe domain
+- **270 unit tests** (up from 232)
 
 ## [1.0.0] - 2026-12-20
 

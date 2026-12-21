@@ -62,14 +62,15 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 | Shell | `remediate_stig_report.sh` | Dry-run remediation script |
 | Ansible | `remediate_stig_report.yml` | Tagged playbook skeleton (skips waived) |
 | XCCDF Results | `stig_report_xccdf_results.xml` | XCCDF 1.2 Results XML for SCAP toolchain round-trip |
-| HTML | `stig_report.html` | Offline single-file report with 5 audience views |
+| HTML | `stig_report.html` | Offline single-file report with 6 audience views |
 
 **HTML Report Views:**
 1. **Sponsor / Stakeholder** — compliance %, CAT I open, drift count, prior-scan delta
 2. **ISSM** — CAT I/II/III risk table + waivers register
 3. **ISSO** — searchable control evidence, V-IDs, CCIs, config/runtime states
-4. **Security Architect** — domain coverage breakdown
+4. **Security Architect** — domain coverage breakdown + pass/open bar chart
 5. **Systems Administrator** — actionable remediation queue
+6. **NIST 800-53** — control family compliance heatmap, expandable per-family findings
 
 ## Quick Start
 
