@@ -97,13 +97,16 @@ class TestHtmlNistTab(unittest.TestCase):
         html = self._gen()
         self.assertIn('data-v="nist"', html)
         self.assertIn('id="v-nist"', html)
-        self.assertIn("NIST 800-53", html)
+        self.assertIn("NIST 800", html)
 
     def test_nist_data_embedded(self):
         html = self._gen()
         self.assertIn("cci_map", html)
         self.assertIn("CCI-000770", html)
         self.assertIn("families", html)
+        self.assertIn("baselines", html)
+        self.assertIn("sp800_171", html)
+        self.assertIn("xrefs", html)
 
     def test_nist_tab_shows_family_names(self):
         html = self._gen()
@@ -139,6 +142,24 @@ class TestHtmlNistTab(unittest.TestCase):
         html = self._gen()
         self.assertIn("Compliance Heatmap", html)
         self.assertIn("hm-cell", html)
+
+    def test_800_171_section(self):
+        html = self._gen()
+        self.assertIn("800-171", html)
+        self.assertIn("CUI Protection", html)
+
+    def test_800_series_xref_section(self):
+        html = self._gen()
+        self.assertIn("Cross-Reference", html)
+
+    def test_baselines_section(self):
+        html = self._gen()
+        self.assertIn("Baseline", html)
+
+    def test_overview_kpis(self):
+        html = self._gen()
+        self.assertIn("800-53 Rev 5 Controls", html)
+        self.assertIn("800-171 Rev 2 Requirements", html)
 
 
 class TestHtmlReportStillWorks(unittest.TestCase):

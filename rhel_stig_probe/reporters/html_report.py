@@ -5,13 +5,22 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-from ..nist_map import CCI_TO_CONTROL, CONTROL_FAMILIES
+from ..nist_map import (
+    CCI_TO_CONTROL, CONTROL_FAMILIES, CONTROL_BASELINES,
+    SP800_171_MAP, NIST_800_SERIES_XREFS,
+)
 
 
 def write_html_report(doc: Dict[str, Any], path: str) -> None:
     """Writes a 100% offline, zero-CDN, print-ready HTML report with 6 audience views."""
     payload = json.dumps(doc).replace("</", "<\\/").replace("<!--", "\\u003c!--")
-    nist_payload = json.dumps({"cci_map": CCI_TO_CONTROL, "families": CONTROL_FAMILIES}).replace("</", "<\\/")
+    nist_payload = json.dumps({
+        "cci_map": CCI_TO_CONTROL,
+        "families": CONTROL_FAMILIES,
+        "baselines": CONTROL_BASELINES,
+        "sp800_171": {k: {"title": v[0], "controls": v[1]} for k, v in SP800_171_MAP.items()},
+        "xrefs": NIST_800_SERIES_XREFS,
+    }).replace("</", "<\\/")
     host = doc.get("host", {})
     title = html.escape(f"RHEL STIG Probe Report — {host.get('hostname', 'host')}")
 
@@ -161,7 +170,7 @@ def write_html_report(doc: Dict[str, Any], path: str) -> None:
   <button class="tab" data-v="isso"><span class="kcap">3</span>ISSO <span class="cnt" id="cntIsso">0</span></button>
   <button class="tab" data-v="architect"><span class="kcap">4</span>Security Architect</button>
   <button class="tab" data-v="sysadmin"><span class="kcap">5</span>Systems Admin <span class="cnt" id="cntSys">0</span></button>
-  <button class="tab" data-v="nist"><span class="kcap">6</span>NIST 800-53</button>
+  <button class="tab" data-v="nist"><span class="kcap">6</span>NIST 800 Series</button>
 </nav>
 <main>
   <section class="view active" id="v-sponsor"></section>
@@ -453,6 +462,9 @@ window.addEventListener("keydown", ev => {{
 function renderNist() {{
   const cci = NIST.cci_map || {{}};
   const fams = NIST.families || {{}};
+  const baselines = NIST.baselines || {{}};
+  const sp171 = NIST.sp800_171 || {{}};
+  const xrefs = NIST.xrefs || {{}};
   const famData = {{}};
   F.forEach(f => {{
     const ccis = f.cci_ids || [];
@@ -465,8 +477,10 @@ function renderNist() {{
       const fc = ctrl.split("-")[0];
       if (seenFam.has(fc)) return;
       seenFam.add(fc);
-      if (!famData[fc]) famData[fc] = {{name: fams[fc] || fc, controls: new Set(), pass: 0, open: 0, waived: 0, other: 0, total: 0, findings: []}};
+      if (!famData[fc]) famData[fc] = {{name: fams[fc] || fc, controls: new Set(), baseLevels: new Set(), pass: 0, open: 0, waived: 0, other: 0, total: 0, findings: []}};
       famData[fc].controls.add(ctrl);
+      const bl = baselines[ctrl];
+      if (bl) famData[fc].baseLevels.add(bl);
       famData[fc].total++;
       famData[fc].findings.push(f);
       if (f.status === "VERIFIED_PASS") famData[fc].pass++;
@@ -475,7 +489,7 @@ function renderNist() {{
       else famData[fc].other++;
     }});
     if (!mapped && ccis.length === 0) {{
-      if (!famData["--"]) famData["--"] = {{name: "Unmapped", controls: new Set(), pass: 0, open: 0, waived: 0, other: 0, total: 0, findings: []}};
+      if (!famData["--"]) famData["--"] = {{name: "Unmapped", controls: new Set(), baseLevels: new Set(), pass: 0, open: 0, waived: 0, other: 0, total: 0, findings: []}};
       famData["--"].total++;
       famData["--"].findings.push(f);
       if (f.status === "VERIFIED_PASS") famData["--"].pass++;
@@ -484,38 +498,131 @@ function renderNist() {{
       else famData["--"].other++;
     }}
   }});
+
+  // 800-171 mapping: which 171 reqs are touched by our findings
+  const allCtrls = new Set();
+  Object.values(famData).forEach(d => d.controls.forEach(c => allCtrls.add(c)));
+  const matched171 = {{}};
+  Object.entries(sp171).forEach(([rid, v]) => {{
+    const hit = (v.controls || []).filter(c => allCtrls.has(c));
+    if (hit.length) matched171[rid] = {{title: v.title, controls: v.controls, matched: hit}};
+  }});
+  const matched171List = Object.entries(matched171).sort((a,b) => a[0].localeCompare(b[0]));
+
+  // Compute 171 family groups (3.1.x → 3.1 Access Control, etc.)
+  const fam171Names = {{"3.1":"Access Control","3.3":"Audit and Accountability","3.4":"Configuration Management","3.5":"Identification and Authentication","3.7":"Maintenance","3.8":"Media Protection","3.11":"Risk Assessment","3.12":"Security Assessment","3.13":"System and Communications Protection","3.14":"System and Information Integrity"}};
+  const fam171Groups = {{}};
+  matched171List.forEach(([rid, v]) => {{
+    const gk = rid.split(".").slice(0,2).join(".");
+    if (!fam171Groups[gk]) fam171Groups[gk] = {{name: fam171Names[gk] || gk, reqs: [], pass: 0, open: 0}};
+    fam171Groups[gk].reqs.push({{id: rid, ...v}});
+    const anyOpen = v.matched.some(c => {{
+      const fc = c.split("-")[0];
+      return famData[fc] && famData[fc].open > 0;
+    }});
+    if (anyOpen) fam171Groups[gk].open++; else fam171Groups[gk].pass++;
+  }});
+
   const sorted = Object.entries(famData).sort((a,b) => b[1].open - a[1].open || a[0].localeCompare(b[0]));
+
+  // 800-53 Heatmap
   const heatCells = sorted.map(([fc, d]) => {{
     const sc = d.pass + d.open;
     const pct = sc ? Math.round(d.pass / sc * 100) : 100;
     const cls = pct >= 90 ? "hm-ok" : (pct >= 50 ? "hm-warn" : "hm-err");
+    const blStr = d.baseLevels.size ? [...d.baseLevels].sort((a,b) => {{"LOW":0,"MODERATE":1,"HIGH":2}}[a]-{{"LOW":0,"MODERATE":1,"HIGH":2}}[b]).join("/") : "";
     return `<div class="hm-cell ${{cls}}" data-nist-fam="${{esc(fc)}}">
       <div class="hm-name">${{esc(fc)}} — ${{esc(d.name)}}</div>
-      <div class="hm-meta">${{d.controls.size}} controls · ${{pct}}% · ${{d.open}} open</div>
+      <div class="hm-meta">${{d.controls.size}} controls · ${{pct}}% · ${{d.open}} open${{blStr ? ` · ${{blStr}}` : ""}}</div>
     </div>`;
   }}).join("");
+
+  // 800-53 Family table with baselines
   const tableRows = sorted.map(([fc, d]) => {{
     const sc = d.pass + d.open;
     const pct = sc ? Math.round(d.pass / sc * 100) : 100;
     const ctrlList = [...d.controls].sort().join(", ");
+    const blBadges = [...d.baseLevels].sort((a,b) => {{"LOW":0,"MODERATE":1,"HIGH":2}}[a]-{{"LOW":0,"MODERATE":1,"HIGH":2}}[b])
+      .map(b => `<span class="badge ${{b==="HIGH"?"b-err":(b==="MODERATE"?"b-warn":"b-info")}}" style="margin-right:3px">${{b}}</span>`).join("");
+    const famXrefs = xrefs[fc] || [];
+    const xrefHtml = famXrefs.length ? `<div style="margin-top:4px;font-size:10px;color:var(--muted)">` +
+      famXrefs.map(x => `<span style="margin-right:8px;">SP ${{esc(x.pub)}}: ${{esc(x.title)}}</span>`).join("") + `</div>` : "";
     return `<tr class="data-row" data-nist-drw="${{esc(fc)}}">
-      <td class="num"><b>${{esc(fc)}}</b></td><td>${{esc(d.name)}}</td>
+      <td class="num"><b>${{esc(fc)}}</b></td><td>${{esc(d.name)}}${{xrefHtml}}</td>
       <td class="num" style="max-width:200px;word-break:break-word">${{esc(ctrlList) || "—"}}</td>
+      <td>${{blBadges || "—"}}</td>
       <td class="num" style="color:var(--ok)">${{d.pass}}</td><td class="num" style="color:var(--err)">${{d.open}}</td>
       <td class="num">${{d.waived}}</td><td class="num">${{pct}}%</td>
     </tr>
-    <tr class="drawer-row" id="nist-drw-${{esc(fc)}}"><td colspan="7">
-      <table style="font-size:11px;"><thead><tr><th>STIG ID</th><th>Title</th><th>Status</th><th>Domain</th></tr></thead><tbody>
-      ${{d.findings.map(f => `<tr><td class="num">${{esc(f.stig_id)}}</td><td>${{esc(f.title)}}</td><td>${{badge(f.status)}}</td><td class="num">${{esc(f.domain)}}</td></tr>`).join("")}}
+    <tr class="drawer-row" id="nist-drw-${{esc(fc)}}"><td colspan="8">
+      <table style="font-size:11px;"><thead><tr><th>STIG ID</th><th>Title</th><th>Status</th><th>Domain</th><th>800-53B Baseline</th></tr></thead><tbody>
+      ${{d.findings.map(f => {{
+        const fCtrls = (f.cci_ids||[]).map(c => cci[c]).filter(Boolean);
+        const fBls = [...new Set(fCtrls.map(c => baselines[c]).filter(Boolean))].sort((a,b) => {{"LOW":0,"MODERATE":1,"HIGH":2}}[a]-{{"LOW":0,"MODERATE":1,"HIGH":2}}[b]);
+        const blStr = fBls.join(", ") || "—";
+        return `<tr><td class="num">${{esc(f.stig_id)}}</td><td>${{esc(f.title)}}</td><td>${{badge(f.status)}}</td><td class="num">${{esc(f.domain)}}</td><td class="num">${{blStr}}</td></tr>`;
+      }}).join("")}}
       </tbody></table>
     </td></tr>`;
   }}).join("");
 
+  // 800-171 table
+  const sp171Rows = Object.entries(fam171Groups).sort((a,b) => a[0].localeCompare(b[0])).map(([gk, g]) => {{
+    const pct = g.reqs.length ? Math.round(g.pass / g.reqs.length * 100) : 100;
+    const cls = pct >= 90 ? "b-ok" : (pct >= 50 ? "b-warn" : "b-err");
+    const reqRows = g.reqs.map(r => `<tr>
+      <td class="num"><b>${{esc(r.id)}}</b></td><td>${{esc(r.title)}}</td>
+      <td class="num" style="font-size:10px;max-width:160px;word-break:break-word">${{r.matched.join(", ")}}</td>
+    </tr>`).join("");
+    return `<tr class="data-row" data-nist-drw="171-${{esc(gk)}}">
+      <td class="num"><b>§${{esc(gk)}}</b></td><td>${{esc(g.name)}}</td>
+      <td class="num">${{g.reqs.length}}</td><td class="num" style="color:var(--ok)">${{g.pass}}</td>
+      <td class="num" style="color:var(--err)">${{g.open}}</td>
+      <td><span class="badge ${{cls}}">${{pct}}%</span></td>
+    </tr>
+    <tr class="drawer-row" id="nist-drw-171-${{esc(gk)}}"><td colspan="6">
+      <table style="font-size:11px;"><thead><tr><th>Req</th><th>Title</th><th>Matched 800-53 Controls</th></tr></thead>
+      <tbody>${{reqRows}}</tbody></table>
+    </td></tr>`;
+  }}).join("");
+
+  // 800-series cross-reference cards
+  const allXrefs = {{}};
+  Object.entries(xrefs).forEach(([fc, refs]) => {{
+    refs.forEach(r => {{
+      if (!allXrefs[r.pub]) allXrefs[r.pub] = {{title: r.title, families: []}};
+      allXrefs[r.pub].families.push({{code: fc, name: fams[fc] || fc, relevance: r.relevance}});
+    }});
+  }});
+  const xrefCards = Object.entries(allXrefs).sort((a,b) => a[0].localeCompare(b[0])).map(([pub, v]) => {{
+    const famList = v.families.map(f => `<div style="margin-bottom:2px"><b class="num">${{esc(f.code)}}</b> ${{esc(f.name)}} — <span style="color:var(--muted)">${{esc(f.relevance)}}</span></div>`).join("");
+    return `<div class="hm-cell hm-ok" style="cursor:default;border-left-color:var(--info);">
+      <div class="hm-name">SP ${{esc(pub)}}</div>
+      <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">${{esc(v.title)}}</div>
+      ${{famList}}
+    </div>`;
+  }}).join("");
+
+  const totalCtrls = allCtrls.size;
+  const total171 = matched171List.length;
+
   $("v-nist").innerHTML = `
-    <div class="card"><div class="card-h">NIST 800-53 Rev 5 Compliance Heatmap (Click Family to Drill Down)</div>
+    <div class="card"><div class="card-h">Overview — NIST 800 Series Coverage</div><div class="card-b" style="display:flex;gap:12px;flex-wrap:wrap;">
+      <div class="kpi" style="flex:1;min-width:150px;"><div class="k">800-53 Rev 5 Controls</div><div class="v num">${{totalCtrls}}</div></div>
+      <div class="kpi" style="flex:1;min-width:150px;"><div class="k">800-53B Baselines Covered</div><div class="v num">LOW/MOD/HIGH</div></div>
+      <div class="kpi" style="flex:1;min-width:150px;"><div class="k">800-171 Rev 2 Requirements</div><div class="v num">${{total171}}</div></div>
+      <div class="kpi" style="flex:1;min-width:150px;"><div class="k">800-Series Cross-Refs</div><div class="v num">${{Object.keys(allXrefs).length}} pubs</div></div>
+    </div></div>
+    <div class="card"><div class="card-h">NIST 800-53 Rev 5 — Control Family Compliance Heatmap (Click to Drill Down)</div>
       <div class="card-b"><div class="hm-grid">${{heatCells}}</div></div></div>
-    <div class="card"><div class="card-h">Control Family Summary</div><div class="card-b">
-      <table><thead><tr><th>Family</th><th>Name</th><th>Controls</th><th>Pass</th><th>Open</th><th>Waived</th><th>Compliance</th></tr></thead><tbody>${{tableRows}}</tbody></table>
+    <div class="card"><div class="card-h">800-53 Rev 5 / 800-53B Baseline — Control Family Detail</div><div class="card-b">
+      <table><thead><tr><th>Family</th><th>Name / 800-Series Refs</th><th>Controls</th><th>Baseline</th><th>Pass</th><th>Open</th><th>Waived</th><th>Compliance</th></tr></thead><tbody>${{tableRows}}</tbody></table>
+    </div></div>
+    <div class="card"><div class="card-h">NIST 800-171 Rev 2 — CUI Protection Requirements (Click Row to Expand)</div><div class="card-b">
+      ${{matched171List.length ? `<table><thead><tr><th>Section</th><th>Family</th><th>Reqs</th><th>Satisfied</th><th>Open</th><th>%</th></tr></thead><tbody>${{sp171Rows}}</tbody></table>` : `<div style="color:var(--muted)">No 800-171 requirements mapped to current findings.</div>`}}
+    </div></div>
+    <div class="card"><div class="card-h">NIST 800-Series Publication Cross-Reference Map</div><div class="card-b">
+      <div class="hm-grid">${{xrefCards}}</div>
     </div></div>`;
 }}
 

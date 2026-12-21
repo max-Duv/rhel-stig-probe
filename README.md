@@ -34,7 +34,11 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 - **Parallel Execution (`-j N`):** ThreadPoolExecutor-based parallel probe domains with thread-safe verbose logging.
 - **Structured Exit Codes:** 0 = all pass, 1 = CAT I open, 3 = CAT II/III only, 2 = error. `--strict` exits 1 on any open finding.
 - **Config File Support (`--config`):** INI config file for persistent scan settings; `dump-config` subcommand generates a sample.
-- **NIST 800-53 Rev 5 Mapping (`--nist-map`):** 90+ CCI-to-NIST-control mappings with per-family compliance summary.
+- **NIST 800-Series Compliance Framework:**
+  - **800-53 Rev 5**: 150+ CCI-to-control mappings covering all RHEL STIG CCIs
+  - **800-53B**: Control baselines (LOW/MODERATE/HIGH impact levels)
+  - **800-171 Rev 2**: 80+ CUI protection requirements cross-referenced to 800-53 controls
+  - **800-Series Cross-References**: Links to 800-92, 800-123, 800-128, 800-137, 800-70, 800-53A, 800-30, 800-37, 800-52, 800-63B, 800-57, 800-77, 800-175B, 800-40, 800-83, 800-46, 800-114
 - **Fleet Aggregation (`aggregate`):** Merge multiple scan JSONs into fleet-level compliance reports with systemic/outlier finding classification.
 - **Remote Scanning (`remote-scan`):** Scan remote hosts over SSH with a self-contained probe collector — no installation required on target hosts.
 - **Plugin Architecture (`--plugin-dir`):** Load custom probe modules from a directory; validated metadata, error isolation.
@@ -73,7 +77,7 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 3. **ISSO** — searchable control evidence, V-IDs, CCIs, config/runtime states
 4. **Security Architect** — domain coverage breakdown + pass/open bar chart
 5. **Systems Administrator** — actionable remediation queue
-6. **NIST 800-53** — control family compliance heatmap, expandable per-family findings
+6. **NIST 800 Series** — 800-53 heatmap with 800-53B baselines, 800-171 CUI requirements, 800-series cross-reference map
 
 ## Quick Start
 
@@ -164,7 +168,7 @@ rhel_stig_probe/
 ├── aggregate.py        # Fleet-level scan aggregation
 ├── remote.py           # SSH-based remote host scanning
 ├── plugins.py          # Custom probe plugin loader
-├── nist_map.py         # CCI → NIST 800-53 Rev 5 control mapping
+├── nist_map.py         # NIST 800-series mapping (800-53, 800-53B, 800-171, xrefs)
 ├── show.py             # Terminal report display (show + summary)
 ├── shell_completions.py # Embedded bash/zsh completion scripts
 ├── os_detect.py        # /etc/os-release parser, RHEL version detection
