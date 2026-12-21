@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.0] - 2026-12-20
+
+### Added
+- **XCCDF Results XML writer** — round-trip XCCDF output for STIG Viewer / SCAP toolchain import
+- **`__main__.py`** — `python -m rhel_stig_probe` now works
+- **155 unit tests** (up from 152): XCCDF writer validation
+
+### Changed
+- Version bump to 1.0.0 — production-stable
+- pyproject.toml classifier: "Development Status :: 5 - Production/Stable"
+- 15 output artifacts per scan (added XCCDF Results XML)
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

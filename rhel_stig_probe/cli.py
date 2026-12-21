@@ -25,6 +25,7 @@ from .reporters.oscal import write_oscal_ar
 from .reporters.oscal_poam import write_oscal_poam
 from .reporters.remediate import write_remediation_ansible, write_remediation_sh
 from .reporters.sarif import write_sarif
+from .reporters.xccdf_results import write_xccdf_results
 from .reporters.siem import write_cef, write_jsonlines, write_syslog
 from .aggregate import aggregate_scans, write_fleet_csv, write_fleet_json
 from .nist_map import nist_summary
@@ -133,6 +134,7 @@ def _write_all_outputs(
         "jsonl": str(out_dir / f"{stem}.jsonl"),
         "cef": str(out_dir / f"{stem}.cef"),
         "syslog": str(out_dir / f"{stem}.syslog"),
+        "xccdf": str(out_dir / f"{stem}_xccdf_results.xml"),
     }
     writers = [
         ("json", write_json_report),
@@ -159,6 +161,9 @@ def _write_all_outputs(
     t0 = time.monotonic()
     write_sarif(doc.get("findings", []), doc, Path(paths["sarif"]))
     _vlog(f"[OUTPUT] {Path(paths['sarif']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
+    t0 = time.monotonic()
+    write_xccdf_results(doc, paths["xccdf"])
+    _vlog(f"[OUTPUT] {Path(paths['xccdf']).name} ({n} findings) [{time.monotonic() - t0:.2f}s]", verbose)
     return paths
 
 

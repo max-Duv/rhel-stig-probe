@@ -495,5 +495,54 @@ class TestSpecialCharacters(unittest.TestCase):
             self.assertIn("plan-of-action-and-milestones", data)
 
 
+class TestXCCDFResultsReporter(unittest.TestCase):
+
+    def test_valid_xml_structure(self):
+        from rhel_stig_probe.reporters.xccdf_results import write_xccdf_results
+        doc = _make_doc()
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "results.xml"
+            write_xccdf_results(doc, str(p))
+            tree = ET.parse(str(p))
+            root = tree.getroot()
+            ns = {"x": "http://checklists.nist.gov/xccdf/1.2"}
+            self.assertIn("TestResult", root.tag)
+            rules = root.findall("x:rule-result", ns)
+            self.assertEqual(len(rules), 4)
+            results = [r.find("x:result", ns).text for r in rules]
+            self.assertIn("fail", results)
+            self.assertIn("pass", results)
+            self.assertIn("notapplicable", results)
+
+    def test_empty_findings(self):
+        from rhel_stig_probe.reporters.xccdf_results import write_xccdf_results
+        doc = _make_doc(findings=[])
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "empty.xml"
+            write_xccdf_results(doc, str(p))
+            tree = ET.parse(str(p))
+            root = tree.getroot()
+            ns = {"x": "http://checklists.nist.gov/xccdf/1.2"}
+            rules = root.findall("x:rule-result", ns)
+            self.assertEqual(len(rules), 0)
+
+    def test_target_facts(self):
+        from rhel_stig_probe.reporters.xccdf_results import write_xccdf_results
+        doc = _make_doc()
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "facts.xml"
+            write_xccdf_results(doc, str(p))
+            tree = ET.parse(str(p))
+            root = tree.getroot()
+            ns = {"x": "http://checklists.nist.gov/xccdf/1.2"}
+            target = root.find("x:target", ns)
+            self.assertEqual(target.text, "rhel9-test")
+            facts = root.find("x:target-facts", ns)
+            self.assertIsNotNone(facts)
+            fact_texts = [f.text for f in facts.findall("x:fact", ns)]
+            self.assertIn("rhel9-test", fact_texts)
+            self.assertIn("rhel", fact_texts)
+
+
 if __name__ == "__main__":
     unittest.main()

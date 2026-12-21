@@ -40,7 +40,7 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 - **Plugin Architecture (`--plugin-dir`):** Load custom probe modules from a directory; validated metadata, error isolation.
 - **XML Entity Expansion Protection:** defused XML parsing in SCAP ingestion.
 
-### Output Artifacts (14 per scan)
+### Output Artifacts (15 per scan)
 
 | Output | File | Use |
 |--------|------|-----|
@@ -57,6 +57,7 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 | Syslog | `stig_report.syslog` | RFC 5424 syslog with structured data |
 | Shell | `remediate_stig_report.sh` | Dry-run remediation script |
 | Ansible | `remediate_stig_report.yml` | Tagged playbook skeleton (skips waived) |
+| XCCDF Results | `stig_report_xccdf_results.xml` | XCCDF 1.2 Results XML for SCAP toolchain round-trip |
 | HTML | `stig_report.html` | Offline single-file report with 5 audience views |
 
 **HTML Report Views:**

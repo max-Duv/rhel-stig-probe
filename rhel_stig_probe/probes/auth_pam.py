@@ -87,6 +87,71 @@ def run_auth_pam_probes(ctx: ProbeContext) -> List[ProbeResult]:
         "Set 'minlen = 15' in /etc/security/pwquality.conf.d/99-stig.conf", False, ["CCI-000205"],
     ))
 
+    # PRB-AUTH-004: No accounts with blank passwords in /etc/shadow
+    shadow_raw = read_text("/etc/shadow")
+    if shadow_raw == "__PERMISSION_DENIED__":
+        blank_state = "NEEDS_PRIVILEGE"
+        blank_ev = "/etc/shadow unreadable"
+    elif shadow_raw:
+        blank_users = []
+        for line in shadow_raw.splitlines():
+            parts = line.split(":")
+            if len(parts) >= 2 and parts[1] == "":
+                blank_users.append(parts[0])
+        blank_state = "FAIL" if blank_users else "PASS"
+        blank_ev = f"blank password accounts: {', '.join(blank_users)}" if blank_users else "no blank password accounts"
+    else:
+        blank_state = "NOT_CHECKED"
+        blank_ev = "/etc/shadow not found"
+    out.append(ProbeResult(
+        "PRB-AUTH-004", "AUTH_PAM", "No accounts with blank passwords", "high",
+        ["RHEL-09-411050", "RHEL-08-010121"],
+        blank_state, blank_state, blank_ev,
+        "Lock or set passwords for all accounts: passwd -l <user> or passwd <user>",
+        False, ["CCI-000366"],
+    ))
+
+    # PRB-AUTH-005: faillock configured for account lockout
+    faillock_conf = read_text("/etc/security/faillock.conf")
+    pam_faillock = read_text("/etc/pam.d/system-auth") or ""
+    pam_pw = read_text("/etc/pam.d/password-auth") or ""
+
+    deny_val = ""
+    if faillock_conf and faillock_conf != "__PERMISSION_DENIED__":
+        for line in faillock_conf.splitlines():
+            s = line.strip()
+            if s.startswith("deny") and "=" in s:
+                deny_val = s.split("=", 1)[1].strip()
+    if not deny_val:
+        for pam_text in (pam_faillock, pam_pw):
+            for line in pam_text.splitlines():
+                if "pam_faillock" in line and "deny=" in line:
+                    m = re.search(r"deny=(\d+)", line)
+                    if m:
+                        deny_val = m.group(1)
+                        break
+            if deny_val:
+                break
+
+    try:
+        faillock_ok = 0 < int(deny_val) <= 5
+    except (ValueError, TypeError):
+        faillock_ok = False
+
+    fl_state = "PASS" if faillock_ok else "FAIL"
+    fl_ev = f"faillock deny={deny_val or '<unset>'} (expected 1..5)"
+    if faillock_conf == "__PERMISSION_DENIED__":
+        fl_state = "NEEDS_PRIVILEGE"
+        fl_ev = "/etc/security/faillock.conf unreadable"
+
+    out.append(ProbeResult(
+        "PRB-AUTH-005", "AUTH_PAM", "Account lockout after failed attempts (faillock deny <= 5)", "high",
+        ["RHEL-09-411075", "RHEL-08-020010"],
+        fl_state, fl_state, fl_ev,
+        "Set 'deny = 3' in /etc/security/faillock.conf",
+        False, ["CCI-000044"],
+    ))
+
     ld_raw = read_text("/etc/login.defs")
     if ld_raw == "__PERMISSION_DENIED__":
         pm_state = "NEEDS_PRIVILEGE"
