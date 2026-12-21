@@ -4,5 +4,28 @@ __pycache__/
 *.egg-info/
 dist/
 build/
-demo_out/
 .eggs/
+
+# Output directories
+demo_out/
+stig_out/
+fleet_out/
+remote_out/
+
+# Evidence bundles
+*_evidence.tar.gz
+*_evidence.tar.gz.sig
+
+# Config files with local paths
+stig-probe.conf
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
