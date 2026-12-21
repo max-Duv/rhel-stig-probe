@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict, List
 
+from ..nist_map import get_nist_controls, get_baseline
+
 
 def _sarif_level(cat: str) -> str:
     c = (cat or "").upper()
@@ -28,6 +30,10 @@ def write_sarif(findings: list, doc: Dict[str, Any], path: Path) -> None:
         status = str(f.get("status") or "")
         evidence = str(f.get("evidence") or "")
 
+        cci_ids = f.get("cci_ids") or []
+        nist_ctrls = get_nist_controls(cci_ids)
+        nist_baselines = [get_baseline(c) for c in nist_ctrls if get_baseline(c) != "NONE"]
+
         if rule_id not in rules_map:
             rules_map[rule_id] = {
                 "id": rule_id,
@@ -39,6 +45,8 @@ def write_sarif(findings: list, doc: Dict[str, Any], path: Path) -> None:
                     "severity": cat,
                     "stig-id": str(f.get("stig_id") or ""),
                     "vuln-id": str(f.get("vuln_id") or ""),
+                    "nist-controls": nist_ctrls,
+                    "nist-baselines": sorted(set(nist_baselines)),
                 },
             }
 

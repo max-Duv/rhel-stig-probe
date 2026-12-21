@@ -6,6 +6,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List
 
+from ..nist_map import get_nist_controls, get_baseline, get_171_requirements
+
 
 _OPEN_STATES = frozenset({
     "CONFIRMED_FAIL",
@@ -79,13 +81,25 @@ def write_oscal_poam(findings: list, doc: Dict[str, Any], path: Path) -> None:
             }],
         })
 
+        cci_ids = f.get("cci_ids") or []
+        nist_ctrls = get_nist_controls(cci_ids)
+        item_props = [
+            {"name": "POAM-ID", "value": stig_id},
+        ]
+        for ctrl in nist_ctrls:
+            item_props.append({"name": "control-id", "ns": "https://csrc.nist.gov/ns/sp800-53", "value": ctrl})
+            bl = get_baseline(ctrl)
+            if bl != "NONE":
+                item_props.append({"name": "baseline", "ns": "https://csrc.nist.gov/ns/sp800-53B", "value": f"{ctrl}:{bl}"})
+        reqs_171 = get_171_requirements(nist_ctrls)
+        for r in reqs_171:
+            item_props.append({"name": "requirement", "ns": "https://csrc.nist.gov/ns/sp800-171", "value": f"{r['requirement']}: {r['title']}"})
+
         poam_items.append({
             "uuid": str(uuid.uuid4()),
             "title": f"{stig_id}: {title}",
             "description": f"[{cat}] {status} — {evidence}" if evidence else f"[{cat}] {status}",
-            "props": [
-                {"name": "POAM-ID", "value": stig_id},
-            ],
+            "props": item_props,
             "related-observations": [{"observation-uuid": obs_uuid}],
             "associated-risks": [{"risk-uuid": risk_uuid}],
         })

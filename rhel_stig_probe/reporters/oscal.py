@@ -6,6 +6,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List
 
+from ..nist_map import get_nist_controls, get_baseline
+
 
 def write_oscal_ar(doc: Dict[str, Any], path: str) -> None:
     """Exports NIST OSCAL 1.1.2 Assessment Results JSON for cATO / RMF pipelines."""
@@ -32,6 +34,13 @@ def write_oscal_ar(doc: Dict[str, Any], path: str) -> None:
                 {"name": "domain", "value": str(f.get("domain") or "")},
                 {"name": "config_state", "value": str(f.get("config_state") or "")},
                 {"name": "runtime_state", "value": str(f.get("runtime_state") or "")},
+            ] + [
+                {"name": "control-id", "ns": "https://csrc.nist.gov/ns/sp800-53", "value": ctrl}
+                for ctrl in get_nist_controls(f.get("cci_ids") or [])
+            ] + [
+                {"name": "baseline", "ns": "https://csrc.nist.gov/ns/sp800-53B", "value": f"{ctrl}:{get_baseline(ctrl)}"}
+                for ctrl in get_nist_controls(f.get("cci_ids") or [])
+                if get_baseline(ctrl) != "NONE"
             ],
         })
         if st in open_states:

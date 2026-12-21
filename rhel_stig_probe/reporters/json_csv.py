@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
+from ..nist_map import get_nist_controls, get_baseline
+
 
 def _csv_safe(val: Any) -> str:
     """Neutralizes spreadsheet formula injection (Excel/LibreOffice Calc)."""
@@ -23,13 +25,17 @@ def write_csv_report(doc: Dict[str, Any], path: str) -> None:
     cols = [
         "id", "stig_id", "vuln_id", "cat", "domain", "status",
         "config_state", "runtime_state", "source", "title",
-        "cci_ids", "evidence", "remediation", "waiver_reason",
+        "cci_ids", "nist_controls", "nist_baselines",
+        "evidence", "remediation", "waiver_reason",
     ]
     with Path(path).open("w", encoding="utf-8", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         w.writeheader()
         for f in findings:
             waiver = f.get("waiver") or {}
+            cci_ids = f.get("cci_ids") or []
+            ctrls = get_nist_controls(cci_ids)
+            baselines = [f"{c}:{get_baseline(c)}" for c in ctrls if get_baseline(c) != "NONE"]
             w.writerow({
                 "id": _csv_safe(f.get("id", "")),
                 "stig_id": _csv_safe(f.get("stig_id", "")),
@@ -41,7 +47,9 @@ def write_csv_report(doc: Dict[str, Any], path: str) -> None:
                 "runtime_state": _csv_safe(f.get("runtime_state", "")),
                 "source": _csv_safe(f.get("source", "")),
                 "title": _csv_safe(f.get("title", "")),
-                "cci_ids": _csv_safe(";".join(f.get("cci_ids") or [])),
+                "cci_ids": _csv_safe(";".join(cci_ids)),
+                "nist_controls": _csv_safe(";".join(ctrls)),
+                "nist_baselines": _csv_safe(";".join(baselines)),
                 "evidence": _csv_safe(f.get("evidence", "")),
                 "remediation": _csv_safe(f.get("remediation", "")),
                 "waiver_reason": _csv_safe(waiver.get("reason", "")),
