@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **SIEM output formats**: JSON Lines (`.jsonl`), CEF (`.cef`), RFC 5424 Syslog (`.syslog`) — 14 output artifacts per scan
+- **Fleet aggregation** (`aggregate` subcommand): merge multiple scan JSONs into fleet-level compliance summary with systemic/outlier classification, fleet JSON + CSV output
+- **Plugin architecture** (`--plugin-dir`): load custom probe modules from a directory; validated metadata, error isolation, example plugin included
+- **Remote scanning** (`remote-scan` subcommand): scan remote hosts over SSH with self-contained probe collector; parallel multi-host support (`-j N`)
+- **Packaging**: `pyproject.toml` with full metadata/classifiers, MIT license, comprehensive changelog
+- **152 unit tests** (up from 90): SIEM, aggregate, plugin, remote scanning tests
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

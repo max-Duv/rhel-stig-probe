@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rhel-stig-probe"
-version = "0.2.0"
+version = "0.3.0"
 description = "Air-gapped RHEL 8/9+ DISA STIG validator with active runtime probing"
 readme = "README.md"
 license = "MIT"
