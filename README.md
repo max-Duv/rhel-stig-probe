@@ -42,6 +42,9 @@ Air-gapped, **zero-dependency Python 3** RHEL 8/9+ DISA STIG validator that comb
 - **Terminal Report (`show`):** Pretty-print scan results with Unicode tables, ANSI color, severity/status filters.
 - **Scripting Summary (`summary`):** One-line compliance status per host; `--json` for pipeline integration.
 - **Shell Completions (`completions`):** Bash/zsh tab-completion scripts, embeddable via `eval "$(rhel-stig-probe completions bash)"`.
+- **Dry Run (`--dry-run`):** Preview what probes, formats, and settings would be used without executing anything.
+- **Validate (`validate`):** Check config and exceptions files for errors, unknown formats, unknown domains, and expired waivers.
+- **Expired Waiver Warnings:** Scan warns about expired waivers that won't be applied.
 - **XML Entity Expansion Protection:** defused XML parsing in SCAP ingestion.
 
 ### Output Artifacts (15 per scan)
@@ -132,6 +135,12 @@ python3 -m rhel_stig_probe summary stig_out/stig_report.json --json
 
 # Enable shell tab-completion
 eval "$(python3 -m rhel_stig_probe completions bash)"
+
+# Dry run — see what would happen without executing probes
+python3 -m rhel_stig_probe scan --run-oscap --dry-run
+
+# Validate config and exceptions files
+python3 -m rhel_stig_probe validate --config stig-probe.conf --exceptions exceptions.json
 ```
 
 ## Development

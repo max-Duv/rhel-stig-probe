@@ -10,7 +10,11 @@
 - **Shell completion scripts** in `completions/` directory (bash + zsh)
 - **NIST 800-53 Rev 5 tab** in HTML report — control family compliance heatmap, expandable findings per family
 - **Domain coverage bar chart** in Security Architect HTML tab — pass/open ratio per probe domain
-- **270 unit tests** (up from 232)
+- **`--dry-run` mode** — preview what probes/formats/settings would be used without executing
+- **`validate` subcommand** — check config and exceptions files for errors, unknown formats, expired waivers
+- **Expired waiver warnings** — scan prints warnings for expired exceptions that won't be applied
+- **Config file `--formats`** — `[output] formats` setting now properly applied to scan args
+- **281 unit tests** (up from 232)
 
 ## [1.0.0] - 2026-12-20
 
