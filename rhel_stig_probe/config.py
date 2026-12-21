@@ -31,8 +31,9 @@ SAMPLE_CONFIG = """\
 
 [output]
 # Comma-separated list of output formats (all enabled by default):
-#   json, csv, ckl, cklb, ohdf, oscal, poam, sarif, sh, yml, html
-# formats = json,csv,ckl,cklb,ohdf,oscal,poam,sarif,sh,yml,html
+#   json, csv, ckl, cklb, ohdf, oscal, poam, sarif, xccdf,
+#   sh, yml, html, jsonl, cef, syslog
+# formats = json,csv,ckl,cklb,ohdf,oscal,poam,sarif,xccdf,sh,yml,html,jsonl,cef,syslog
 
 [probes]
 # Comma-separated list of probe domain names to skip:
@@ -153,3 +154,7 @@ def apply_config_defaults(args: Any, config: Dict[str, Any]) -> None:
     if "plugin_dir" in config:
         if not getattr(args, "plugin_dir", None):
             args.plugin_dir = config["plugin_dir"]
+
+    if "formats" in config:
+        if not getattr(args, "formats", None):
+            args.formats = ",".join(config["formats"])

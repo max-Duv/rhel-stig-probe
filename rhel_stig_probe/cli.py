@@ -59,6 +59,63 @@ def _check_outdir_writable(out_dir: Path) -> None:
         sys.exit(f"ERROR: --out-dir '{out_dir}' is not writable: {e}")
 
 
+def _dry_run(args: argparse.Namespace, host: Any, out_dir: Path) -> int:
+    """Print what a scan would do without executing anything."""
+    skip = set(d.upper() for d in (getattr(args, "skip_domains", None) or []))
+    modules = [(n, fn) for n, fn in ALL_PROBE_MODULES if n not in skip]
+
+    fmt_arg = getattr(args, "formats", None)
+    if fmt_arg:
+        raw = {f.strip().lower() for f in fmt_arg.split(",")}
+        formats = sorted(raw - {"all"}) if "all" not in raw else sorted(ALL_FORMATS)
+    else:
+        formats = sorted(ALL_FORMATS)
+
+    print(f"DRY RUN — no probes will execute, no files will be written.\n")
+    print(f"Host:       {host.hostname} ({host.pretty_name})")
+    print(f"Root:       {'yes' if host.is_root else 'no'}")
+    print(f"Output dir: {out_dir}/")
+    print(f"Stem:       {args.stem}")
+    print(f"Intrusive:  {'yes' if args.allow_intrusive else 'no'}")
+    print(f"Workers:    {getattr(args, 'parallel', 1)}")
+
+    if args.xccdf_results:
+        print(f"\nSCAP source: --xccdf-results {args.xccdf_results}")
+    elif args.run_oscap:
+        print(f"\nSCAP source: --run-oscap (benchmark: {args.benchmark or 'auto-detect'})")
+    else:
+        print(f"\nSCAP source: none (probes only)")
+
+    if args.skip_probes:
+        print(f"\nProbe domains: SKIPPED (--skip-probes)")
+    else:
+        print(f"\nProbe domains ({len(modules)}):")
+        for name, _ in modules:
+            print(f"  - {name}")
+        if skip:
+            print(f"  (skipping: {', '.join(sorted(skip))})")
+
+    plugin_dir = getattr(args, "plugin_dir", None)
+    if plugin_dir:
+        print(f"\nPlugin dir: {plugin_dir}")
+
+    print(f"\nOutput formats ({len(formats)}):")
+    print(f"  {', '.join(formats)}")
+
+    if args.exceptions:
+        print(f"\nExceptions: {args.exceptions}")
+    if args.compare:
+        print(f"Compare to: {args.compare}")
+    if args.bundle:
+        print(f"Bundle:     yes{' (signed: ' + args.sign_key + ')' if args.sign_key else ''}")
+    if getattr(args, "nist_map", False):
+        print(f"NIST map:   yes")
+    if getattr(args, "strict", False):
+        print(f"Strict:     yes (exit 1 on any open finding)")
+
+    return 0
+
+
 def _fix_output_ownership(out_dir: Path, verbose: bool = False) -> None:
     """When run under sudo, chown output dir + files back to the invoking user."""
     sudo_uid = os.environ.get("SUDO_UID")
@@ -226,6 +283,9 @@ def cmd_scan(args: argparse.Namespace) -> int:
     host = detect_host()
     out_dir = Path(args.out_dir)
 
+    if getattr(args, "dry_run", False):
+        return _dry_run(args, host, out_dir)
+
     _check_outdir_writable(out_dir)
 
     scap_results = []
@@ -256,6 +316,12 @@ def cmd_scan(args: argparse.Namespace) -> int:
     except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
         print(f"ERROR: {ex}", file=sys.stderr)
         return 2
+
+    expired_waivers = [e for e in exceptions.values() if e.expired]
+    if expired_waivers:
+        print(f"WARNING: {len(expired_waivers)} expired waiver(s) — these findings will NOT be waived:", file=sys.stderr)
+        for w in expired_waivers:
+            print(f"  - {w.rule_id} (expired: {w.expires}, approver: {w.approver})", file=sys.stderr)
 
     ctx = ProbeContext(host=host, allow_intrusive=args.allow_intrusive)
     workers = getattr(args, "parallel", 1) or 1
@@ -504,6 +570,58 @@ def cmd_completions(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_validate(args: argparse.Namespace) -> int:
+    """Validate config and/or exceptions files for errors."""
+    errors = 0
+
+    if args.config:
+        cfg_path = find_config(args.config)
+        if not cfg_path:
+            print(f"ERROR: Config file not found: {args.config}", file=sys.stderr)
+            errors += 1
+        else:
+            try:
+                config = load_config(cfg_path)
+                print(f"Config: {cfg_path} — OK")
+                if config.get("formats"):
+                    unknown = set(config["formats"]) - ALL_FORMATS
+                    if unknown:
+                        print(f"  WARNING: Unknown format(s) in config: {', '.join(sorted(unknown))}", file=sys.stderr)
+                        errors += 1
+                if config.get("skip_domains"):
+                    known_domains = {n for n, _ in ALL_PROBE_MODULES}
+                    unknown_dom = set(config["skip_domains"]) - known_domains
+                    if unknown_dom:
+                        print(f"  WARNING: Unknown skip_domains in config: {', '.join(sorted(unknown_dom))}", file=sys.stderr)
+                for k, v in sorted(config.items()):
+                    if isinstance(v, list):
+                        print(f"  {k} = {', '.join(str(x) for x in v)}")
+                    else:
+                        print(f"  {k} = {v}")
+            except Exception as ex:
+                print(f"ERROR: Config parse failed: {ex}", file=sys.stderr)
+                errors += 1
+
+    if args.exceptions:
+        try:
+            exceptions = load_exceptions(args.exceptions)
+            expired = [e for e in exceptions.values() if e.expired]
+            active = [e for e in exceptions.values() if not e.expired]
+            print(f"Exceptions: {args.exceptions} — {len(exceptions)} entries")
+            print(f"  Active: {len(active)}, Expired: {len(expired)}")
+            for e in expired:
+                print(f"  EXPIRED: {e.rule_id} (expires: {e.expires}, approver: {e.approver})")
+        except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
+            print(f"ERROR: Exceptions file: {ex}", file=sys.stderr)
+            errors += 1
+
+    if not args.config and not args.exceptions:
+        print("Usage: rhel-stig-probe validate --config <path> [--exceptions <path>]")
+        return 2
+
+    return 1 if errors else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rhel-stig-probe", description="Air-gapped RHEL 8/9+ STIG validator with active runtime probing")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -534,6 +652,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--formats",
                     help="Comma-separated output formats (default: all). "
                          "Available: json,csv,ckl,cklb,ohdf,oscal,poam,sarif,xccdf,sh,yml,html,jsonl,cef,syslog,all")
+    sc.add_argument("--dry-run", action="store_true",
+                    help="Show what would be scanned and generated without executing anything")
     sc.set_defaults(func=cmd_scan)
 
     vb = sub.add_parser("verify-bundle", help="Verify SHA-256 integrity of a generated evidence bundle")
@@ -587,6 +707,11 @@ def build_parser() -> argparse.ArgumentParser:
     co = sub.add_parser("completions", help="Output shell completion script for bash or zsh")
     co.add_argument("shell", choices=["bash", "zsh"], help="Shell type (bash or zsh)")
     co.set_defaults(func=cmd_completions)
+
+    va = sub.add_parser("validate", help="Validate config and/or exceptions files for errors")
+    va.add_argument("--config", help="Path to INI config file to validate")
+    va.add_argument("--exceptions", help="Path to JSON exceptions/waivers file to validate")
+    va.set_defaults(func=cmd_validate)
 
     return p
 
