@@ -40,6 +40,7 @@ SAMPLE_CONFIG = """\
 #   SELINUX_FW, AUTH_PAM, PACKAGES, TIME_SYNC, GRUB_BOOT, SUDO,
 #   DISK_ENCRYPT, SESSION_LOCK, AIDE_IDS, USB_GUARD
 # skip_domains =
+# plugin_dir =
 
 [exceptions]
 # path = /path/to/exceptions.json
@@ -91,6 +92,10 @@ def load_config(path: Path) -> Dict[str, Any]:
             raw = cp.get("probes", "skip_domains").strip()
             if raw:
                 result["skip_domains"] = [d.strip().upper() for d in raw.split(",") if d.strip()]
+        if cp.has_option("probes", "plugin_dir"):
+            val = cp.get("probes", "plugin_dir").strip()
+            if val:
+                result["plugin_dir"] = val
 
     if cp.has_section("exceptions"):
         if cp.has_option("exceptions", "path"):
@@ -144,3 +149,7 @@ def apply_config_defaults(args: Any, config: Dict[str, Any]) -> None:
     if "skip_domains" in config:
         if not hasattr(args, "skip_domains") or not args.skip_domains:
             args.skip_domains = config["skip_domains"]
+
+    if "plugin_dir" in config:
+        if not getattr(args, "plugin_dir", None):
+            args.plugin_dir = config["plugin_dir"]

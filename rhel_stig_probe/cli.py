@@ -25,7 +25,11 @@ from .reporters.oscal import write_oscal_ar
 from .reporters.oscal_poam import write_oscal_poam
 from .reporters.remediate import write_remediation_ansible, write_remediation_sh
 from .reporters.sarif import write_sarif
+from .reporters.siem import write_cef, write_jsonlines, write_syslog
+from .aggregate import aggregate_scans, write_fleet_csv, write_fleet_json
 from .nist_map import nist_summary
+from .remote import RemoteHost, remote_scan_multi
+from .plugins import run_plugin_probes
 from .scap_parser import default_ssg_datastream, parse_xccdf_results, run_oscap_scan
 
 OPEN_STATES = {"CONFIRMED_FAIL", "CONFIG_PASS_RUNTIME_FAIL", "RUNTIME_PASS_CONFIG_FAIL", "MANUAL_REVIEW"}
@@ -126,6 +130,9 @@ def _write_all_outputs(
         "sh": str(out_dir / f"remediate_{stem}.sh"),
         "yml": str(out_dir / f"remediate_{stem}.yml"),
         "html": str(out_dir / f"{stem}.html"),
+        "jsonl": str(out_dir / f"{stem}.jsonl"),
+        "cef": str(out_dir / f"{stem}.cef"),
+        "syslog": str(out_dir / f"{stem}.syslog"),
     }
     writers = [
         ("json", write_json_report),
@@ -137,6 +144,9 @@ def _write_all_outputs(
         ("sh", write_remediation_sh),
         ("yml", write_remediation_ansible),
         ("html", write_html_report),
+        ("jsonl", write_jsonlines),
+        ("cef", write_cef),
+        ("syslog", write_syslog),
     ]
     for key, fn in writers:
         t0 = time.monotonic()
@@ -217,6 +227,15 @@ def cmd_scan(args: argparse.Namespace) -> int:
         t0 = time.monotonic()
         probe_results = run_all_probes(ctx, verbose=verbose, workers=workers, skip_domains=skip_domains)
         _vlog(f"[PROBE] Done: {len(probe_results)} total checks [{time.monotonic() - t0:.2f}s]", verbose)
+
+    plugin_dir = getattr(args, "plugin_dir", None)
+    if plugin_dir:
+        t0 = time.monotonic()
+        plugin_results, plugin_errors = run_plugin_probes(Path(plugin_dir), ctx, verbose=verbose)
+        probe_results.extend(plugin_results)
+        for err in plugin_errors:
+            print(f"WARNING: plugin: {err}", file=sys.stderr)
+        _vlog(f"[PLUGIN] {len(plugin_results)} checks from plugins [{time.monotonic() - t0:.2f}s]", verbose)
 
     findings = classify_all(scap_results, probe_results, exceptions)
     summary = summarize_findings(findings)
@@ -302,6 +321,72 @@ def cmd_dump_config(_: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_aggregate(args: argparse.Namespace) -> int:
+    scan_files = args.scans
+    if not scan_files:
+        print("ERROR: No scan JSON files provided.", file=sys.stderr)
+        return 2
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = args.stem
+    try:
+        result = aggregate_scans(scan_files)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as ex:
+        print(f"ERROR: {ex}", file=sys.stderr)
+        return 2
+    json_path = str(out_dir / f"{stem}.json")
+    csv_path = str(out_dir / f"{stem}.csv")
+    write_fleet_json(result, json_path)
+    write_fleet_csv(result, csv_path)
+    n = result["total_hosts"]
+    systemic = len(result["systemic"])
+    outlier = len(result["outliers"])
+    print(f"Fleet: {n} hosts | Compliance: {result['fleet_compliance_pct']}% | Hardening: {result['fleet_hardening_index']}/100")
+    print(f"  Systemic findings (>{n // 2} hosts): {systemic}")
+    print(f"  Outlier findings (1 host only):  {outlier}")
+    print(f"  JSON: {json_path}")
+    print(f"  CSV:  {csv_path}")
+    return 0
+
+
+def cmd_remote_scan(args: argparse.Namespace) -> int:
+    verbose = getattr(args, "verbose", False)
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    hosts = [
+        RemoteHost.from_spec(
+            spec,
+            ssh_key=args.ssh_key,
+            port=args.ssh_port,
+            ssh_opts=args.ssh_opts.split() if args.ssh_opts else [],
+        )
+        for spec in args.targets
+    ]
+
+    workers = getattr(args, "parallel", 1) or 1
+    _vlog(f"[REMOTE] Scanning {len(hosts)} host(s), workers={workers}, timeout={args.timeout}s", verbose)
+
+    results = remote_scan_multi(hosts, timeout=args.timeout, workers=workers)
+
+    errors = 0
+    for i, (host, result) in enumerate(zip(hosts, results)):
+        if "error" in result:
+            print(f"ERROR [{host.display}]: {result['error']}", file=sys.stderr)
+            errors += 1
+            continue
+
+        host_name = result.get("host", {}).get("hostname", host.hostname)
+        out_path = out_dir / f"{host_name}_remote_probes.json"
+        out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        n_probes = len(result.get("probe_results", []))
+        print(f"  {host.display} -> {out_path} ({n_probes} probes)")
+        _vlog(f"[REMOTE] {host.display}: {n_probes} probe results collected", verbose)
+
+    print(f"\nRemote scan complete: {len(hosts) - errors} succeeded, {errors} failed")
+    return 1 if errors == len(hosts) else 0
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     prior = args.prior
     current = args.current
@@ -345,6 +430,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Exit 1 on ANY open finding, not just CAT I")
     sc.add_argument("--nist-map", action="store_true",
                     help="Write a NIST 800-53 Rev 5 control family mapping JSON alongside other outputs")
+    sc.add_argument("--plugin-dir", help="Directory containing custom probe plugins (*.py)")
     sc.set_defaults(func=cmd_scan)
 
     vb = sub.add_parser("verify-bundle", help="Verify SHA-256 integrity of a generated evidence bundle")
@@ -356,6 +442,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     dc = sub.add_parser("dump-config", help="Print a sample INI config file to stdout")
     dc.set_defaults(func=cmd_dump_config)
+
+    ag = sub.add_parser("aggregate", help="Merge multiple scan JSONs into a fleet-level summary")
+    ag.add_argument("scans", nargs="+", help="Paths to scan JSON files (supports shell glob expansion)")
+    ag.add_argument("--out-dir", default="./fleet_out", help="Output directory (default: ./fleet_out)")
+    ag.add_argument("--stem", default="fleet_summary", help="Output filename stem (default: fleet_summary)")
+    ag.set_defaults(func=cmd_aggregate)
+
+    rs = sub.add_parser("remote-scan", help="Scan remote hosts over SSH using a self-contained probe collector")
+    rs.add_argument("targets", nargs="+", help="One or more user@host or user@host:port specs")
+    rs.add_argument("--ssh-key", help="Path to SSH private key")
+    rs.add_argument("--ssh-port", type=int, default=22, help="SSH port (default: 22)")
+    rs.add_argument("--ssh-opts", help="Extra SSH options as a space-separated string")
+    rs.add_argument("--out-dir", default="./remote_out", help="Output directory (default: ./remote_out)")
+    rs.add_argument("--timeout", type=int, default=300, help="Per-host timeout in seconds (default: 300)")
+    rs.add_argument("-j", "--parallel", type=int, default=1, metavar="N",
+                    help="Scan N hosts in parallel (default: 1)")
+    rs.add_argument("-v", "--verbose", action="store_true", help="Print progress to stderr")
+    rs.set_defaults(func=cmd_remote_scan)
 
     cp = sub.add_parser("compare", help="Diff two scan JSON files for regressions and drift")
     cp.add_argument("prior", help="Path to PRIOR scan JSON (the baseline)")
